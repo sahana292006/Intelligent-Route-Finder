@@ -1,0 +1,57 @@
+.logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  color: var(--ivory);
+}
+
+.logo__mark {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 auto;
+  color: currentColor;
+}
+
+.logo__mark svg {
+  width: 40px;
+  height: 40px;
+  display: block;
+}
+
+.logo__text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.logo__name {
+  font-size: 15.5px;
+  font-weight: 700;
+  letter-spacing: -0.012em;
+  line-height: 1.15;
+  color: currentColor;
+}
+
+.logo__sub {
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.logo--compact .logo__mark {
+  width: 32px;
+  height: 32px;
+}
+
+.logo--compact .logo__mark svg {
+  width: 28px;
+  height: 28px;
+}
+
+.logo--compact .logo__name {
+  font-size: 13.5px;
+}

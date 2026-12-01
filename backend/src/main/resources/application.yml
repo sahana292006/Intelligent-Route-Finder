@@ -1,0 +1,27 @@
+spring:
+  application:
+    name: intelligent-route-finder
+  profiles:
+    # "dev" = in-memory H2 (temporary, data is lost on restart).
+    # Run with SPRING_PROFILES_ACTIVE=mysql to use the real MySQL database.
+    default: dev
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: update
+
+server:
+  port: 8080
+  error:
+    include-message: never
+    include-stacktrace: never
+
+app:
+  jwt:
+    # Override with the JWT_SECRET environment variable in any real deployment.
+    secret: ${JWT_SECRET:dev-only-secret-change-me-0123456789abcdef0123456789}
+    issuer: intelligent-route-finder
+    session-ttl-ms: 43200000      # 12 hours
+    remember-me-ttl-ms: 604800000 # 7 days
+  cors:
+    allowed-origins: ${FRONTEND_ORIGIN:http://localhost:5173,http://127.0.0.1:5173}
