@@ -5,8 +5,10 @@ import com.routefinder.auth.dto.LoginRequest;
 import com.routefinder.auth.dto.RegisterRequest;
 import com.routefinder.auth.dto.RegisterResponse;
 import com.routefinder.auth.dto.UserResponse;
+import com.routefinder.error.AccountNotFoundException;
 import com.routefinder.error.DuplicateEmailException;
 import com.routefinder.error.InvalidCredentialsException;
+import com.routefinder.error.InvalidPasswordException;
 import com.routefinder.security.JwtService;
 import com.routefinder.user.User;
 import com.routefinder.user.UserRepository;
@@ -14,13 +16,10 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.security.SecureRandom;
 import java.util.Locale;
 
 @Service
 public class AuthService {
-
-    private static final SecureRandom RANDOM = new SecureRandom();
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
@@ -55,15 +54,14 @@ public class AuthService {
 
         User user = userRepository.findByEmail(email).orElse(null);
 
+        // Sign-in needs to tell "no such account" apart from "wrong password" so
+        // the form can guide the user to register or to retry their password.
         if (user == null) {
-            // Hash a throwaway value so a missing account takes a similar amount of
-            // time as a wrong password, which limits account enumeration.
-            passwordEncoder.matches(request.password(), dummyHash());
-            throw new InvalidCredentialsException();
+            throw new AccountNotFoundException();
         }
 
         if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
-            throw new InvalidCredentialsException();
+            throw new InvalidPasswordException();
         }
 
         String token = jwtService.issueToken(user.getEmail(), request.rememberMe());
@@ -85,10 +83,4 @@ public class AuthService {
         return email.trim().toLowerCase(Locale.ROOT);
     }
 
-    /** A valid BCrypt hash used only to equalise timing on unknown emails. */
-    private String dummyHash() {
-        byte[] bytes = new byte[24];
-        RANDOM.nextBytes(bytes);
-        return passwordEncoder.encode(new String(java.util.Base64.getEncoder().encode(bytes)));
-    }
 }

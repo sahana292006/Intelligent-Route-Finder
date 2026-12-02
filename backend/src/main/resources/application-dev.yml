@@ -1,11 +1,14 @@
 # ---------------------------------------------------------------------------
 # LOCAL DEVELOPMENT ONLY
-# Uses an in-memory H2 database that emulates MySQL syntax. Nothing persists
-# after the API stops. Switch to the "mysql" profile for real persistence.
+# File-backed H2 that emulates MySQL syntax. Accounts survive API restarts
+# (the previous in-memory database was destroyed every time the API stopped,
+# which is why accounts registered on an earlier day could not sign in).
+# The file lives in backend/data/ and is excluded from version control.
+# Switch to the "mysql" profile for a shared/real database.
 # ---------------------------------------------------------------------------
 spring:
   datasource:
-    url: jdbc:h2:mem:routefinder;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1
+    url: jdbc:h2:file:./data/routefinder;MODE=MySQL;DATABASE_TO_LOWER=TRUE
     driver-class-name: org.h2.Driver
     username: sa
     password: ""
@@ -14,8 +17,9 @@ spring:
       enabled: false
   jpa:
     database-platform: org.hibernate.dialect.H2Dialect
+    # update = keep existing rows and add missing columns; never drops the schema.
     hibernate:
-      ddl-auto: create-drop
+      ddl-auto: update
 
 logging:
   level:

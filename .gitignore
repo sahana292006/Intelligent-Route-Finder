@@ -12,6 +12,9 @@ dist
 dist-ssr
 *.local
 
+# Local H2 database (dev profile)
+backend/data/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

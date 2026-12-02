@@ -51,11 +51,8 @@ export default function LoginPage() {
     } catch (error) {
       if (error instanceof ApiError) {
         setErrors((current) => ({ ...current, ...error.fieldErrors }))
-        setFormError(
-          error.status === 401
-            ? 'Incorrect email or password. Please check your details and try again.'
-            : error.message,
-        )
+        // The API distinguishes an unknown email (404) from a wrong password (401).
+        setFormError(error.message)
       } else {
         setFormError('Unable to sign in right now. Please try again.')
       }
@@ -148,7 +145,7 @@ export default function LoginPage() {
         </form>
 
         <p className="auth-card__switch">
-          New to Intelligent Route Finder? <Link to="/register">Create an account</Link>
+          Don’t have an account? <Link to="/register">Register</Link>
         </p>
       </section>
     </AuthLayout>
