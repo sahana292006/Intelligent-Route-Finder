@@ -15,6 +15,15 @@ export function validateEmail(value) {
   return ''
 }
 
+export function validatePhone(value) {
+  const phone = value.trim()
+  if (!phone) return ''
+  if (!/^[+()\-\s0-9]{6,32}$/.test(phone)) {
+    return 'Enter a valid phone number, e.g. +1 555 018 2244.'
+  }
+  return ''
+}
+
 export function validatePassword(value) {
   if (!value) return 'Password is required.'
   if (value.length < 8) return 'Password must be at least 8 characters.'

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AuthContext } from './AuthContext'
 import { currentUserRequest, loginRequest, logoutRequest, registerRequest } from '../api/auth'
+import { updateProfileRequest } from '../api/profile'
 
 const TOKEN_KEY = 'routefinder.token'
 
@@ -74,6 +75,16 @@ export function AuthProvider({ children }) {
 
   const signUp = useCallback((payload) => registerRequest(payload), [])
 
+  /** Saves name/phone for the signed-in account and keeps the session user in sync. */
+  const updateProfile = useCallback(
+    async ({ fullName, phone }) => {
+      const updated = await updateProfileRequest(state.token, { fullName, phone })
+      setState((current) => ({ ...current, user: updated }))
+      return updated
+    },
+    [state.token],
+  )
+
   const signOut = useCallback(async () => {
     const token = state.token
     forgetToken()
@@ -87,8 +98,16 @@ export function AuthProvider({ children }) {
   }, [state.token])
 
   const value = useMemo(
-    () => ({ user: state.user, token: state.token, status: state.status, signIn, signUp, signOut }),
-    [state, signIn, signUp, signOut],
+    () => ({
+      user: state.user,
+      token: state.token,
+      status: state.status,
+      signIn,
+      signUp,
+      updateProfile,
+      signOut,
+    }),
+    [state, signIn, signUp, updateProfile, signOut],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

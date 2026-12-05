@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import Logo from '../components/brand/Logo'
+import { Link } from 'react-router-dom'
+import AppHeader from '../components/layout/AppHeader'
 import { useAuth } from '../context/AuthContext'
 import './DashboardPage.css'
 
@@ -58,31 +58,15 @@ function PinIcon({ className = '' }) {
 }
 
 export default function DashboardPage() {
-  const { user, signOut } = useAuth()
-  const [plannerNote, setPlannerNote] = useState(false)
+  const { user } = useAuth()
 
   const fullName = user?.fullName?.trim() ?? ''
   const firstName = fullName.split(' ')[0] || 'traveller'
-  const initial = (fullName[0] || 'T').toUpperCase()
+  const initial = (fullName[0] || user?.email?.[0] || 'T').toUpperCase()
 
   return (
     <div className="dash">
-      <header className="dash__bar">
-        <Logo compact />
-
-        <div className="dash__account">
-          <span className="dash__avatar" aria-hidden="true">
-            {initial}
-          </span>
-          <span className="dash__identity">
-            <span className="dash__name">{fullName || 'Traveller'}</span>
-            <span className="dash__email">{user?.email}</span>
-          </span>
-          <button type="button" className="dash__signout" onClick={signOut}>
-            Sign out
-          </button>
-        </div>
-      </header>
+      <AppHeader />
 
       <main className="dash__main">
         <section className="hero" aria-labelledby="welcome-title">
@@ -101,11 +85,7 @@ export default function DashboardPage() {
             </p>
 
             <div className="hero__actions">
-              <button
-                type="button"
-                className="hero__cta"
-                onClick={() => setPlannerNote(true)}
-              >
+              <Link className="hero__cta" to="/planner">
                 Plan a Journey
                 <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
                   <path
@@ -116,14 +96,8 @@ export default function DashboardPage() {
                     strokeLinejoin="round"
                   />
                 </svg>
-              </button>
+              </Link>
             </div>
-
-            {plannerNote && (
-              <p className="hero__note" role="status">
-                Journey planning opens in the next release. Your recent routes are ready below.
-              </p>
-            )}
 
             <div className="hero__stats">
               {STATS.map((stat) => (
@@ -210,6 +184,26 @@ export default function DashboardPage() {
               </span>
             </div>
           </div>
+        </section>
+
+        <section className="profile-strip" aria-labelledby="profile-strip-title">
+          <div className="profile-strip__identity">
+            <span className="profile-strip__avatar" aria-hidden="true">
+              {initial}
+            </span>
+            <div className="profile-strip__copy">
+              <h2 className="profile-strip__title" id="profile-strip-title">
+                {fullName || 'Your profile'}
+              </h2>
+              <p className="profile-strip__meta">{user?.email}</p>
+              <p className="profile-strip__meta">
+                {user?.phone ? user.phone : 'No phone number saved yet'}
+              </p>
+            </div>
+          </div>
+          <Link className="profile-strip__cta" to="/profile">
+            Edit profile
+          </Link>
         </section>
 
         <section className="recent" aria-labelledby="recent-title">
