@@ -25,3 +25,18 @@ app:
     remember-me-ttl-ms: 604800000 # 7 days
   cors:
     allowed-origins: ${FRONTEND_ORIGIN:http://localhost:5173,http://127.0.0.1:5173}
+  geo:
+    # Public OpenStreetMap services used by the route planner. Both are free
+    # community demo servers with a ~1 request/second policy; this API proxies
+    # them server-side, spaces requests and caches geocoding results.
+    # Point these at a self-hosted Nominatim/OSRM (or a paid provider) if the
+    # project ever needs real production traffic.
+    user-agent: ${GEO_USER_AGENT:IntelligentRouteFinder/1.0 (college project)}
+    geocode-url: ${GEO_GEOCODE_URL:https://nominatim.openstreetmap.org}
+    routing-url: ${GEO_ROUTING_URL:https://router.project-osrm.org}
+    timeout-ms: 8000
+    # This version of the planner only accepts places inside one city. Searches
+    # are bounded to this Nominatim viewbox (lng,lat top-left then bottom-right)
+    # and anything outside it is reported as unsupported instead of being used.
+    area-name: ${GEO_AREA_NAME:Davanagere, Karnataka}
+    area-viewbox: ${GEO_AREA_VIEWBOX:75.7800,14.5800,76.1200,14.3000}

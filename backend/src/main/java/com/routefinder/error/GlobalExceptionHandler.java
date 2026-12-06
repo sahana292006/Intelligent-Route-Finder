@@ -3,6 +3,10 @@ package com.routefinder.error;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
+import com.routefinder.geo.GeoBadRequestException;
+import com.routefinder.geo.GeoNotFoundException;
+import com.routefinder.geo.GeoOutOfAreaException;
+import com.routefinder.geo.GeoServiceException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -57,6 +61,29 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(InvalidCredentialsException.class)
     public ResponseEntity<ApiError> handleInvalidCredentials(InvalidCredentialsException ex) {
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(ApiError.of(ex.getMessage()));
+    }
+
+    @ExceptionHandler(GeoBadRequestException.class)
+    public ResponseEntity<ApiError> handleGeoBadRequest(GeoBadRequestException ex) {
+        return ResponseEntity.badRequest().body(ApiError.of(ex.getMessage()));
+    }
+
+    @ExceptionHandler(GeoNotFoundException.class)
+    public ResponseEntity<ApiError> handleGeoNotFound(GeoNotFoundException ex) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(ApiError.of(ex.getMessage()));
+    }
+
+    /** The place exists, but outside the single area this version supports. */
+    @ExceptionHandler(GeoOutOfAreaException.class)
+    public ResponseEntity<ApiError> handleGeoOutOfArea(GeoOutOfAreaException ex) {
+        return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY).body(ApiError.of(ex.getMessage()));
+    }
+
+    /** Upstream map services are outside our control, so failures are reported as 502. */
+    @ExceptionHandler(GeoServiceException.class)
+    public ResponseEntity<ApiError> handleGeoService(GeoServiceException ex) {
+        log.warn("Map service failure: {}", ex.getMessage());
+        return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(ApiError.of(ex.getMessage()));
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
