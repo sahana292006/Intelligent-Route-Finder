@@ -20,14 +20,19 @@ public class GeoController {
 
     private final GeocodingService geocodingService;
     private final RoutingService routingService;
+    private final OptimizationService optimizationService;
 
-    public GeoController(GeocodingService geocodingService, RoutingService routingService) {
+    public GeoController(
+            GeocodingService geocodingService,
+            RoutingService routingService,
+            OptimizationService optimizationService) {
         this.geocodingService = geocodingService;
         this.routingService = routingService;
+        this.optimizationService = optimizationService;
     }
 
     @GetMapping("/search")
-    public List<PlaceResult> search(@RequestParam("q") String query) {
+    public List<PlaceSuggestion> search(@RequestParam("q") String query) {
         return geocodingService.search(query);
     }
 
@@ -42,5 +47,15 @@ public class GeoController {
     @PostMapping("/route")
     public RouteResponse route(@RequestBody RouteRequest request) {
         return routingService.route(request == null ? null : request.stops());
+    }
+
+    /**
+     * Suggests a better visit order. The browser then asks {@code /route} for the
+     * real road route in that order, so the map line, distance and travel time
+     * always come from the routing engine.
+     */
+    @PostMapping("/optimize")
+    public OptimizeResponse optimize(@RequestBody OptimizeRequest request) {
+        return optimizationService.optimize(request);
     }
 }

@@ -1,0 +1,279 @@
+{
+ "source": "OpenStreetMap place nodes (names only; coordinates are resolved live)",
+ "area": "Davanagere, Karnataka",
+ "fetchedAt": "2026-12-08",
+ "places": [
+  {
+   "name": "Aarane Kallu - Taralabalu Nagara",
+   "place": "village"
+  },
+  {
+   "name": "Anekonda",
+   "place": "neighbourhood"
+  },
+  {
+   "name": "Anjaneya Layout",
+   "place": "locality"
+  },
+  {
+   "name": "Avaragere",
+   "place": "village"
+  },
+  {
+   "name": "Avaragolla",
+   "place": "village"
+  },
+  {
+   "name": "Banashankari Layout",
+   "place": "locality"
+  },
+  {
+   "name": "Bapuji Badavane",
+   "place": "village"
+  },
+  {
+   "name": "Basapura",
+   "place": "village"
+  },
+  {
+   "name": "Basavanala",
+   "place": "village"
+  },
+  {
+   "name": "Basavanala Gollarahatti",
+   "place": "village"
+  },
+  {
+   "name": "Belavanuru",
+   "place": "village"
+  },
+  {
+   "name": "Bisaleri",
+   "place": "village"
+  },
+  {
+   "name": "Chattobana Hally Camp",
+   "place": "hamlet"
+  },
+  {
+   "name": "Chattobanahalli",
+   "place": "hamlet"
+  },
+  {
+   "name": "Chikka Megalagere",
+   "place": "village"
+  },
+  {
+   "name": "Chikkabudihalu",
+   "place": "village"
+  },
+  {
+   "name": "Davanagere",
+   "place": "city"
+  },
+  {
+   "name": "Davanagere Industrial Estate",
+   "place": "locality"
+  },
+  {
+   "name": "DCM township",
+   "place": "locality"
+  },
+  {
+   "name": "Devarahatti",
+   "place": "village"
+  },
+  {
+   "name": "Devaraja Arasu Badavane",
+   "place": "neighbourhood"
+  },
+  {
+   "name": "Doddabati",
+   "place": "village"
+  },
+  {
+   "name": "Doddabudihalu",
+   "place": "village"
+  },
+  {
+   "name": "Doggalli",
+   "place": "village"
+  },
+  {
+   "name": "Honnuru",
+   "place": "village"
+  },
+  {
+   "name": "Honnuru Gollarahatti",
+   "place": "village"
+  },
+  {
+   "name": "Hosa Belavanuru",
+   "place": "village"
+  },
+  {
+   "name": "Hosa Bisleri",
+   "place": "village"
+  },
+  {
+   "name": "Hosanagara",
+   "place": "hamlet"
+  },
+  {
+   "name": "Jarikatte",
+   "place": "village"
+  },
+  {
+   "name": "K.B. Extension",
+   "place": "suburb"
+  },
+  {
+   "name": "K.T. Jambanna Nagara",
+   "place": "suburb"
+  },
+  {
+   "name": "Kadajji",
+   "place": "village"
+  },
+  {
+   "name": "Kadlebalu",
+   "place": "village"
+  },
+  {
+   "name": "Kakkaragolla",
+   "place": "village"
+  },
+  {
+   "name": "Kalapanahalli",
+   "place": "village"
+  },
+  {
+   "name": "Kalpanahalli",
+   "place": "village"
+  },
+  {
+   "name": "Karuru",
+   "place": "village"
+  },
+  {
+   "name": "Kundawada",
+   "place": "village"
+  },
+  {
+   "name": "Lingadahalli",
+   "place": "village"
+  },
+  {
+   "name": "M.C. Colony \"A\" Block",
+   "place": "locality"
+  },
+  {
+   "name": "M.C. Colony \"B\" Block",
+   "place": "locality"
+  },
+  {
+   "name": "Maganahalli",
+   "place": "village"
+  },
+  {
+   "name": "Mahadevipura Camp",
+   "place": "village"
+  },
+  {
+   "name": "Mallashetty Halli",
+   "place": "village"
+  },
+  {
+   "name": "Matturu",
+   "place": "hamlet"
+  },
+  {
+   "name": "Mittalakatte",
+   "place": "village"
+  },
+  {
+   "name": "Mudahadadi",
+   "place": "village"
+  },
+  {
+   "name": "Naganuru",
+   "place": "village"
+  },
+  {
+   "name": "Nagarakatte",
+   "place": "village"
+  },
+  {
+   "name": "Nilanahalli",
+   "place": "village"
+  },
+  {
+   "name": "Nituvalli",
+   "place": "suburb"
+  },
+  {
+   "name": "Pamenahalli",
+   "place": "village"
+  },
+  {
+   "name": "Prince Jayachamarajendra Extension",
+   "place": "locality"
+  },
+  {
+   "name": "Putaganalu",
+   "place": "village"
+  },
+  {
+   "name": "Ramapura",
+   "place": "village"
+  },
+  {
+   "name": "Satyanarayana Camp",
+   "place": "village"
+  },
+  {
+   "name": "Shamanuru",
+   "place": "village"
+  },
+  {
+   "name": "Shiramagondana Halli",
+   "place": "village"
+  },
+  {
+   "name": "SS Layout",
+   "place": "locality"
+  },
+  {
+   "name": "Taralabalu Badavane",
+   "place": "locality"
+  },
+  {
+   "name": "Tolahunase",
+   "place": "village"
+  },
+  {
+   "name": "Vaddinahalli",
+   "place": "village"
+  },
+  {
+   "name": "Vidyanagara",
+   "place": "locality"
+  },
+  {
+   "name": "Vinayaka Badavane",
+   "place": "locality"
+  },
+  {
+   "name": "Vinobanagara",
+   "place": "suburb"
+  },
+  {
+   "name": "Yaragunte",
+   "place": "village"
+  },
+  {
+   "name": "Yelebethuru",
+   "place": "village"
+  }
+ ]
+}

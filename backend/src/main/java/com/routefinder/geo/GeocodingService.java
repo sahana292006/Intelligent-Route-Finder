@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -18,29 +19,44 @@ import java.util.regex.Pattern;
 /**
  * Turns free-text place names into coordinates with Nominatim (OpenStreetMap).
  *
- * <p>This version of the planner serves Davanagere, Karnataka only, so every
- * lookup is confined to a bounding box around the city and results are checked
- * against the returned address. Places that exist but sit outside the box are
- * reported as out of area instead of being quietly snapped to something else.
+ * <p>Coordinates always come from the geocoder — nothing here is a stored or
+ * invented position. The planner serves Davanagere, Karnataka first: a search is
+ * tried inside a bounding box around the city, and only a place that does not
+ * exist there falls back to a country-wide lookup. Those out-of-area results are
+ * returned with {@code inArea = false} so the browser can say so plainly instead
+ * of pretending they are in Davanagere.
  *
- * <p>Lookups only run when the user submits a field (or picks a suggestion) —
- * never per keystroke, which the Nominatim policy forbids. Results, including
- * "nothing here", are cached to keep repeat lookups instant and traffic low.
+ * <p>Lookups only run when the user pauses typing or submits a field — never per
+ * keystroke, which the Nominatim policy forbids. Results, including "nothing
+ * here", are cached to keep repeat lookups instant and traffic low.
  */
 @Service
 public class GeocodingService {
 
     private static final Logger log = LoggerFactory.getLogger(GeocodingService.class);
-    private static final int MAX_RESULTS = 5;
+    /** Matches offered to the browser. */
+    private static final int MAX_RESULTS = 6;
+    /** Matches asked of Nominatim before ranking, so ranking can see real options. */
+    private static final int FETCH_LIMIT = 10;
     private static final int MAX_CACHE_ENTRIES = 400;
     /** Matches the city name in either spelling used by OSM (Davanagere / Davangere). */
     private static final Pattern AREA_WORDS = Pattern.compile("davana?gere|davangere", Pattern.CASE_INSENSITIVE);
     private static final Pattern NAGAR_WORD = Pattern.compile("\\bnagar\\b", Pattern.CASE_INSENSITIVE);
+    /** Address parts that are not part of the place name (state, country, PIN). */
+    private static final Pattern NON_LOCAL_PART = Pattern.compile(
+            "^(india|karnataka|karnataka state|.*\\b\\d{6}\\b.*)$", Pattern.CASE_INSENSITIVE);
+    /** A trailing "Davanagere / Karnataka / India" typed without commas. */
+    private static final Pattern TRAILING_AREA = Pattern.compile(
+            "(?i)[\\s,]+(davana?gere|karnataka|india)\\s*$");
 
     /**
      * OpenStreetMap spells several Davanagere localities differently from how
-     * people type them. These are spelling aliases only: every coordinate still
-     * comes from a fresh Nominatim lookup of the aliased name.
+     * people type them ("Vinoba Nagar" is "Vinobanagara" in OSM, "KTJ Nagar" is
+     * "K.T. Jambanna Nagara", "MCC A Block" is "M.C. Colony \"A\" Block").
+     *
+     * <p>These are spelling aliases only: every coordinate still comes from a
+     * fresh Nominatim lookup of the aliased name, and an alias is used only when
+     * the typed name matches it exactly.
      */
     private static final Map<String, String> SPELLING_ALIASES = new LinkedHashMap<>();
 
@@ -49,75 +65,151 @@ public class GeocodingService {
         SPELLING_ALIASES.put("vinobha nagar", "Vinobanagara");
         SPELLING_ALIASES.put("vinobanagar", "Vinobanagara");
         SPELLING_ALIASES.put("vinoba nagara", "Vinobanagara");
+        SPELLING_ALIASES.put("vinobanagara", "Vinobanagara");
         SPELLING_ALIASES.put("ktj nagar", "K.T. Jambanna Nagara");
-        SPELLING_ALIASES.put("k t j nagar", "K.T. Jambanna Nagara");
         SPELLING_ALIASES.put("ktj", "K.T. Jambanna Nagara");
+        SPELLING_ALIASES.put("k t j nagar", "K.T. Jambanna Nagara");
         SPELLING_ALIASES.put("k t jambanna nagar", "K.T. Jambanna Nagara");
         SPELLING_ALIASES.put("k.t. jambanna nagar", "K.T. Jambanna Nagara");
+        SPELLING_ALIASES.put("gandhi nagar", "K.T. Jambanna Nagara");
         SPELLING_ALIASES.put("nittuvalli", "Nituvalli");
         SPELLING_ALIASES.put("nitthuvalli", "Nituvalli");
         SPELLING_ALIASES.put("nittuvalli road", "Nituvalli Road");
+        SPELLING_ALIASES.put("nituvalli", "Nituvalli");
+        SPELLING_ALIASES.put("shamanur", "Shamanuru");
+        SPELLING_ALIASES.put("shamanuru", "Shamanuru");
+        SPELLING_ALIASES.put("mcc a block", "M.C. Colony \"A\" Block");
+        SPELLING_ALIASES.put("mcc block a", "M.C. Colony \"A\" Block");
+        SPELLING_ALIASES.put("m c c a block", "M.C. Colony \"A\" Block");
+        SPELLING_ALIASES.put("mcc b block", "M.C. Colony \"B\" Block");
+        SPELLING_ALIASES.put("mcc block b", "M.C. Colony \"B\" Block");
+        SPELLING_ALIASES.put("m c c b block", "M.C. Colony \"B\" Block");
         SPELLING_ALIASES.put("k b extension", "K.B. Extension");
         SPELLING_ALIASES.put("kb extension", "K.B. Extension");
     }
 
     private final OsmClient osmClient;
     private final GeoProperties properties;
+    private final LocalPlaceIndex placeIndex;
 
     /** Small LRU cache: normalised query -> matches (possibly empty). */
-    private final Map<String, List<PlaceResult>> cache = Collections.synchronizedMap(
+    private final Map<String, List<PlaceSuggestion>> cache = Collections.synchronizedMap(
             new LinkedHashMap<>(64, 0.75f, true) {
                 @Override
-                protected boolean removeEldestEntry(Map.Entry<String, List<PlaceResult>> eldest) {
+                protected boolean removeEldestEntry(Map.Entry<String, List<PlaceSuggestion>> eldest) {
                     return size() > MAX_CACHE_ENTRIES;
                 }
             });
 
-    public GeocodingService(OsmClient osmClient, GeoProperties properties) {
+    public GeocodingService(OsmClient osmClient, GeoProperties properties, LocalPlaceIndex placeIndex) {
         this.osmClient = osmClient;
         this.properties = properties;
+        this.placeIndex = placeIndex;
     }
 
-    /** Up to five ranked Davanagere matches for a place name or address. */
-    public List<PlaceResult> search(String rawQuery) {
+    /**
+     * Ranked matches for a place name or address. Davanagere results come first;
+     * a name that only exists elsewhere is still returned, flagged as out of area.
+     */
+    public List<PlaceSuggestion> search(String rawQuery) {
         String query = clean(rawQuery);
-        if (query.length() < 2) {
-            throw new GeoBadRequestException("Enter at least two characters of a place name.");
+        if (query.isEmpty()) {
+            throw new GeoBadRequestException("Type a place name to search.");
         }
         if (query.length() > 160) {
             throw new GeoBadRequestException("That place name is too long. Please shorten it.");
         }
 
         String key = query.toLowerCase(Locale.ROOT);
-        List<PlaceResult> cached = cache.get(key);
+        List<PlaceSuggestion> cached = cache.get(key);
         if (cached != null) {
             return cached;
         }
 
+        // Real Davanagere place names that start with what was typed. These carry
+        // no coordinates yet: the browser resolves the chosen one with the geocoder.
+        List<PlaceSuggestion> prefixMatches = placeIndex.suggest(query);
+
+        // The geocoder matches whole words only, so one or two letters would come
+        // back empty. Answer those from the name index instead.
+        if (query.length() < 3) {
+            if (prefixMatches.isEmpty()) {
+                throw new GeoNotFoundException(
+                        "No Davanagere place starts with “" + query + "”. "
+                                + "Type a couple more letters, or the full locality name.");
+            }
+            cache.put(key, prefixMatches);
+            log.info("Prefix '{}' -> {} name suggestion(s)", query, prefixMatches.size());
+            return prefixMatches;
+        }
+
+        List<PlaceResult> local = List.of();
         for (String variant : variantsOf(query)) {
             List<PlaceResult> found = boundedSearch(variant);
             if (!found.isEmpty()) {
-                List<PlaceResult> immutable = List.copyOf(found);
-                cache.put(key, immutable);
-                log.info("Geocoded '{}' as '{}' -> {} Davanagere match(es)", query, variant, immutable.size());
-                return immutable;
+                local = limit(rank(found, query, variant));
+                log.info("Geocoded '{}' as '{}' -> {} match(es) in {}", query, variant, local.size(), areaName());
+                break;
             }
         }
 
-        // Nothing in Davanagere. Find out whether the place exists elsewhere so
-        // the user gets "not supported here" rather than a vague "not found".
+        // A Davanagere locality named by the typed letters outranks a bank, shop or
+        // road that merely shares the same words, and stops a partial word from
+        // falling through to same-named places hundreds of kilometres away.
+        List<PlaceSuggestion> merged = merge(prefixMatches, local, query);
+        if (!merged.isEmpty()) {
+            cache.put(key, merged);
+            return merged;
+        }
+
+        // Nothing here at all. Look country-wide, but keep the results flagged and
+        // clearly labelled so the user chooses a different city knowingly.
         List<PlaceResult> elsewhere = unboundedSearch(query);
         if (!elsewhere.isEmpty()) {
-            log.info("Geocoded '{}' outside the supported area: {}", query, elsewhere.get(0).label());
-            throw new GeoOutOfAreaException(
-                    "“" + shorten(elsewhere.get(0).label()) + "” is outside " + areaName()
-                            + ". This version of the planner only supports " + areaName()
-                            + " — please enter a place inside the city.");
+            List<PlaceSuggestion> answer = suggestionsOf(limit(rank(elsewhere, query, query)));
+            cache.put(key, answer);
+            log.info("Geocoded '{}' outside {}: {}", query, areaName(), answer.get(0).label());
+            return answer;
         }
 
         throw new GeoNotFoundException(
-                "We couldn't find “" + query + "” in " + areaName()
-                        + ". Check the spelling, or pick one of the suggested localities.");
+                "We couldn't find “" + query + "” anywhere in India. Check the spelling, or add the city name.");
+    }
+
+    /**
+     * Combines the name index with geocoder results: one row per place, a geocoded
+     * place replacing a same-named suggestion (so real coordinates always win), and
+     * names that start with what was typed ahead of places that merely contain it.
+     */
+    private static List<PlaceSuggestion> merge(
+            List<PlaceSuggestion> prefixMatches, List<PlaceResult> local, String typed) {
+        Map<String, PlaceSuggestion> byName = new LinkedHashMap<>();
+        for (PlaceSuggestion suggestion : prefixMatches) {
+            byName.put(compact(suggestion.name()), suggestion);
+        }
+        for (PlaceResult place : local) {
+            byName.put(compact(place.name()), PlaceSuggestion.of(place));
+        }
+
+        List<PlaceSuggestion> ordered = new ArrayList<>(byName.values());
+        String typedCompact = compact(typed);
+        // An exact name match first ("Davanagere" before "Davanagere Industrial
+        // Estate"), then names that start with the typed text, then the rest.
+        ordered.sort(Comparator.comparingInt(suggestion -> {
+            String name = compact(suggestion.name());
+            if (name.equals(typedCompact)) return 0;
+            return name.startsWith(typedCompact) ? 1 : 2;
+        }));
+
+        return List.copyOf(ordered.size() > MAX_RESULTS ? ordered.subList(0, MAX_RESULTS) : ordered);
+    }
+
+    private static List<PlaceSuggestion> suggestionsOf(List<PlaceResult> places) {
+        List<PlaceSuggestion> suggestions = new ArrayList<>(places.size());
+        for (PlaceResult place : places) {
+            suggestions.add(PlaceSuggestion.of(place));
+        }
+        return List.copyOf(suggestions);
     }
 
     /** Names the place at a coordinate, used by "Use My Current Location". */
@@ -138,15 +230,12 @@ public class GeocodingService {
             throw new GeoNotFoundException("We couldn't name this location. You can type the address instead.");
         }
 
-        if (!isInArea(root) || !insideAreaBox(resultLat, resultLon)) {
-            throw new GeoOutOfAreaException(
-                    "Your device is at “" + shorten(label) + "”, which is outside " + areaName()
-                            + ". This version of the planner only supports " + areaName()
-                            + " — please type your starting location.");
-        }
-
+        // The device position is authoritative for routing, so the address is
+        // returned even outside the city — with inArea telling the browser that
+        // this is not a Davanagere address.
+        boolean inArea = insideAreaBox(lat, lon) || mentionsArea(root);
         String name = text(root, "name");
-        return new PlaceResult(name.isBlank() ? label : name, label, resultLat, resultLon);
+        return new PlaceResult(name.isBlank() ? label : name, label, resultLat, resultLon, inArea);
     }
 
     /* ---------------- lookups ---------------- */
@@ -154,24 +243,89 @@ public class GeocodingService {
     /** Searches inside the Davanagere bounding box only. */
     private List<PlaceResult> boundedSearch(String query) {
         String url = properties.getGeocodeUrl()
-                + "/search?format=jsonv2&limit=" + MAX_RESULTS
+                + "/search?format=jsonv2&limit=" + FETCH_LIMIT
                 + "&addressdetails=1&accept-language=en"
                 + "&countrycodes=in&viewbox=" + properties.getAreaViewbox() + "&bounded=1"
-                + "&q=" + OsmClient.encode(query);
+                + "&q=" + OsmClient.encode(qualify(query));
 
-        return parsePlaces(osmClient.getJson(url, "address lookup", Map.of("Accept-Language", "en")), true);
+        return parsePlaces(osmClient.getJson(url, "address lookup", Map.of("Accept-Language", "en")));
     }
 
-    /** Same query without the box, used only to explain an out-of-area place. */
+    /**
+     * Adds the supported city and country to the lookup text unless the caller
+     * already typed them. A bare "Vinoba Nagar" then competes with every other
+     * Vinoba Nagar in India, and the Davanagere one wins.
+     */
+    private String qualify(String query) {
+        if (AREA_WORDS.matcher(query).find()) {
+            return query;
+        }
+        return query + ", " + areaName() + ", India";
+    }
+
+    /**
+     * Orders Nominatim's matches so a locality whose own name equals (or starts
+     * with) the searched name comes before a street or shop that merely mentions
+     * the same words. The order is otherwise kept stable.
+     */
+    private static List<PlaceResult> rank(List<PlaceResult> places, String typed, String variant) {
+        List<PlaceResult> ranked = new ArrayList<>(places);
+        ranked.sort(Comparator.comparingInt(place -> relevance(place, typed, variant)));
+        return ranked;
+    }
+
+    private static List<PlaceResult> limit(List<PlaceResult> places) {
+        return List.copyOf(places.size() > MAX_RESULTS ? places.subList(0, MAX_RESULTS) : places);
+    }
+
+    private static int relevance(PlaceResult place, String typed, String variant) {
+        String placeName = compact(place.name());
+        String searchedName = compact(variant);
+        String label = place.label().toLowerCase(Locale.ROOT);
+
+        int score = 0;
+        if (!searchedName.isEmpty() && placeName.equals(searchedName)) {
+            score -= 80;
+        } else if (!searchedName.isEmpty()
+                && (placeName.startsWith(searchedName) || searchedName.startsWith(placeName))) {
+            score -= 55;
+        } else if (!searchedName.isEmpty() && compact(label).contains(searchedName)) {
+            score -= 25;
+        }
+
+        // Every meaningful word the user typed should appear in the match.
+        for (String token : typed.toLowerCase(Locale.ROOT).split("[^\\p{L}\\p{N}]+")) {
+            if (token.length() < 3) continue;
+            if (label.contains(token)) score -= 8;
+            else score += 14;
+        }
+
+        // Prefer results the city itself owns.
+        if (label.contains("davanagere") || label.contains("davangere")) {
+            score -= 12;
+        }
+        // A named place beats a road or shop when both are equally relevant.
+        if (place.name() != null && !place.name().isBlank()) {
+            score -= 4;
+        }
+        return score;
+    }
+
+    /** Lowercase letters and digits only, for tolerant name comparisons. */
+    private static String compact(String value) {
+        return value == null ? "" : value.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]", "");
+    }
+
+    /** Same query without the box, used when the place is not in Davanagere. */
     private List<PlaceResult> unboundedSearch(String query) {
         String url = properties.getGeocodeUrl()
-                + "/search?format=jsonv2&limit=3&addressdetails=1&accept-language=en"
+                + "/search?format=jsonv2&limit=" + FETCH_LIMIT + "&addressdetails=1&accept-language=en"
                 + "&countrycodes=in&q=" + OsmClient.encode(query);
 
-        return parsePlaces(osmClient.getJson(url, "address lookup", Map.of("Accept-Language", "en")), false);
+        return parsePlaces(osmClient.getJson(url, "address lookup", Map.of("Accept-Language", "en")));
     }
 
-    private List<PlaceResult> parsePlaces(JsonNode root, boolean requireArea) {
+    private List<PlaceResult> parsePlaces(JsonNode root) {
         if (!root.isArray()) {
             return List.of();
         }
@@ -183,40 +337,79 @@ public class GeocodingService {
             Double lon = number(node, "lon");
             String label = text(node, "display_name");
             if (lat == null || lon == null || label.isBlank()) continue;
-            if (requireArea && (!isInArea(node) || !insideAreaBox(lat, lon))) continue;
 
-            String name = text(node, "name");
             String dedupeKey = lat + "," + lon;
             if (!seen.add(dedupeKey)) continue;
 
-            results.add(new PlaceResult(name.isBlank() ? label : name, label, lat, lon));
+            String name = text(node, "name");
+            results.add(new PlaceResult(
+                    name.isBlank() ? label : name,
+                    label,
+                    lat,
+                    lon,
+                    insideAreaBox(lat, lon) || mentionsArea(node)));
         }
         return results;
     }
 
     /**
-     * The typed text plus at most two spelling variants, so a Davanagere
-     * locality still resolves when the user writes it the way people say it.
+     * The place name (without the trailing city/state/country) plus its spelling
+     * variants, so a Davanagere locality resolves whether the user types
+     * "Vinoba Nagar" or "Vinoba Nagar, Davanagere, Karnataka, India".
      */
     private static List<String> variantsOf(String query) {
+        String core = coreOf(query);
         Set<String> variants = new LinkedHashSet<>();
-        variants.add(query);
 
-        String alias = SPELLING_ALIASES.get(query.toLowerCase(Locale.ROOT));
+        // The alias is OpenStreetMap's own spelling of the locality, so it is
+        // tried before the literal text, which may also name a shop or street.
+        String alias = SPELLING_ALIASES.get(core.toLowerCase(Locale.ROOT));
         if (alias != null) {
             variants.add(alias);
         }
+        variants.add(core);
 
-        String nagara = NAGAR_WORD.matcher(query).replaceAll("Nagara");
-        if (!nagara.equals(query)) {
+        String nagara = NAGAR_WORD.matcher(core).replaceAll("Nagara");
+        if (!nagara.equals(core)) {
             variants.add(nagara);
         }
 
-        return variants.stream().limit(3).toList();
+        // Keep the full address as a last resort for house-number lookups.
+        variants.add(query);
+        return variants.stream().limit(4).toList();
     }
 
-    /** True when Nominatim says the place is in Davanagere (city, taluk or district). */
-    private static boolean isInArea(JsonNode node) {
+    /**
+     * Drops the trailing "Davanagere / Karnataka / India / PIN" parts people paste
+     * into a search box, leaving the actual place name to look up.
+     */
+    private static String coreOf(String query) {
+        String trimmedQuery = query;
+        while (true) {
+            String next = TRAILING_AREA.matcher(trimmedQuery).replaceFirst("").trim();
+            if (next.equals(trimmedQuery) || next.isEmpty()) break;
+            trimmedQuery = next;
+        }
+
+        String[] parts = trimmedQuery.split(",");
+        if (parts.length == 1) {
+            return trimmedQuery;
+        }
+
+        List<String> kept = new ArrayList<>();
+        for (String part : parts) {
+            String trimmed = part.trim();
+            if (trimmed.isEmpty()) continue;
+            if (AREA_WORDS.matcher(trimmed).find() || NON_LOCAL_PART.matcher(trimmed).matches()) {
+                break;
+            }
+            kept.add(trimmed);
+        }
+        return kept.isEmpty() ? query : String.join(", ", kept);
+    }
+
+    /** True when Nominatim's address mentions Davanagere (city, taluk or district). */
+    private static boolean mentionsArea(JsonNode node) {
         if (AREA_WORDS.matcher(text(node, "display_name")).find()) {
             return true;
         }
