@@ -5,9 +5,10 @@ import java.util.List;
 /**
  * The result of a stop-order optimization.
  *
- * <p>Every number here is measured on the road network by the routing engine's
- * distance matrix. Fuel is an estimate derived from those road distances and the
- * caller's fuel-efficiency value — it is not a measurement.
+ * <p>Every distance and time here is measured on the road network by the routing
+ * engine's distance matrix, using the profile of the chosen travel mode. Fuel,
+ * energy and cost are estimates derived from those road distances and the values
+ * the user entered — they are not measurements.
  */
 public record OptimizeResponse(
         List<String> order,
@@ -15,8 +16,11 @@ public record OptimizeResponse(
         Metrics optimized,
         double savedDistanceMeters,
         double savedDurationSeconds,
-        double savedFuelLitres,
-        double fuelKmPerLitre,
+        Double savedFuelAmount,
+        Double savedCost,
+        String mode,
+        String modeLabel,
+        EnergyEstimate energy,
         String matrixSource,
         String method,
         boolean changed,
@@ -25,7 +29,13 @@ public record OptimizeResponse(
         List<String> reasons,
         String note) {
 
-    public record Metrics(double distanceMeters, double durationSeconds, double fuelLitres) {
+    /** fuelAmount uses the fuel's own unit: litres, kg or kWh. Zero for walking. */
+    public record Metrics(
+            double distanceMeters,
+            double durationSeconds,
+            double fuelAmount,
+            String fuelUnit,
+            double energyCost) {
     }
 
     /** When each stop is reached in the optimized order, in seconds of driving. */

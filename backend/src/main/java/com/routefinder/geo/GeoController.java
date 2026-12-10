@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -21,14 +22,20 @@ public class GeoController {
     private final GeocodingService geocodingService;
     private final RoutingService routingService;
     private final OptimizationService optimizationService;
+    private final JourneyService journeyService;
+    private final ProfileHealth profileHealth;
 
     public GeoController(
             GeocodingService geocodingService,
             RoutingService routingService,
-            OptimizationService optimizationService) {
+            OptimizationService optimizationService,
+            JourneyService journeyService,
+            ProfileHealth profileHealth) {
         this.geocodingService = geocodingService;
         this.routingService = routingService;
         this.optimizationService = optimizationService;
+        this.journeyService = journeyService;
+        this.profileHealth = profileHealth;
     }
 
     @GetMapping("/search")
@@ -46,7 +53,10 @@ public class GeoController {
 
     @PostMapping("/route")
     public RouteResponse route(@RequestBody RouteRequest request) {
-        return routingService.route(request == null ? null : request.stops());
+        if (request == null) throw new GeoBadRequestException("A route needs a starting location.");
+        TravelMode mode = TravelMode.from(request.mode())
+                .orElseThrow(() -> new GeoBadRequestException("Choose a valid travel mode."));
+        return routingService.route(request.stops(), mode);
     }
 
     /**
@@ -57,5 +67,40 @@ public class GeoController {
     @PostMapping("/optimize")
     public OptimizeResponse optimize(@RequestBody OptimizeRequest request) {
         return optimizationService.optimize(request);
+    }
+
+    /** The travel modes this server can route, with any recent profile failure. */
+    @GetMapping("/modes")
+    public ModeOptions modes() {
+        List<ModeOptions.Option> options = new ArrayList<>();
+        for (TravelMode mode : TravelMode.values()) {
+            String reason = profileHealth.reason(mode);
+            List<ModeOptions.Fuel> fuels = mode.fuels().stream()
+                    .map(fuel -> new ModeOptions.Fuel(
+                            fuel.key(),
+                            fuel.label(),
+                            fuel.efficiencyUnit(),
+                            fuel.priceUnit(),
+                            fuel.priceLabel()))
+                    .toList();
+            options.add(new ModeOptions.Option(
+                    mode.key(),
+                    mode.label(),
+                    mode.profileLabel(),
+                    mode.needsFuel(),
+                    reason == null,
+                    reason,
+                    fuels));
+        }
+        return new ModeOptions(options);
+    }
+
+    /**
+     * Recomputes the rest of a running journey from the driver's current position.
+     * Completed stops are never sent, so they cannot return to the route.
+     */
+    @PostMapping("/journey/replan")
+    public JourneyResponse replan(@RequestBody JourneyRequest request) {
+        return journeyService.replan(request);
     }
 }

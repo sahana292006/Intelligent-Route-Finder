@@ -33,7 +33,13 @@ app:
     # project ever needs real production traffic.
     user-agent: ${GEO_USER_AGENT:IntelligentRouteFinder/1.0 (college project)}
     geocode-url: ${GEO_GEOCODE_URL:https://nominatim.openstreetmap.org}
-    routing-url: ${GEO_ROUTING_URL:https://router.project-osrm.org}
+    # Car profile: two-, three- and four-wheelers. The old demo server
+    # (router.project-osrm.org) ignores the profile name in the URL, so this
+    # points at the free FOSSGIS server, which really runs separate profiles.
+    routing-url: ${GEO_ROUTING_URL:https://routing.openstreetmap.de/routed-car}
+    # Foot profile for walking. If this server is unreachable, walking is
+    # reported as unavailable — it is never routed on the car network instead.
+    foot-routing-url: ${GEO_FOOT_ROUTING_URL:https://routing.openstreetmap.de/routed-foot}
     timeout-ms: 8000
     # This version of the planner only accepts places inside one city. Searches
     # are bounded to this Nominatim viewbox (lng,lat top-left then bottom-right)

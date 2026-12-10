@@ -34,6 +34,22 @@ public class User {
     @Column(length = 32)
     private String phone;
 
+    /**
+     * Saved vehicle preference, used to prefill the route planner.
+     * Empty when the user has not set one; no value is ever assumed.
+     */
+    @Column(name = "default_mode", length = 30)
+    private String defaultMode;
+
+    @Column(name = "default_fuel", length = 20)
+    private String defaultFuel;
+
+    @Column(name = "default_efficiency")
+    private Double defaultEfficiency;
+
+    @Column(name = "default_price")
+    private Double defaultPrice;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -96,6 +112,38 @@ public class User {
 
     public void setPhone(String phone) {
         this.phone = phone;
+    }
+
+    public String getDefaultMode() {
+        return defaultMode;
+    }
+
+    public void setDefaultMode(String defaultMode) {
+        this.defaultMode = defaultMode;
+    }
+
+    public String getDefaultFuel() {
+        return defaultFuel;
+    }
+
+    public void setDefaultFuel(String defaultFuel) {
+        this.defaultFuel = defaultFuel;
+    }
+
+    public Double getDefaultEfficiency() {
+        return defaultEfficiency;
+    }
+
+    public void setDefaultEfficiency(Double defaultEfficiency) {
+        this.defaultEfficiency = defaultEfficiency;
+    }
+
+    public Double getDefaultPrice() {
+        return defaultPrice;
+    }
+
+    public void setDefaultPrice(Double defaultPrice) {
+        this.defaultPrice = defaultPrice;
     }
 
     public Instant getCreatedAt() {

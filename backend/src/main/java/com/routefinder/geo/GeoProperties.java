@@ -17,7 +17,15 @@ public class GeoProperties {
 
     private String geocodeUrl = "https://nominatim.openstreetmap.org";
 
-    private String routingUrl = "https://router.project-osrm.org";
+    /** Car profile: used by two-, three- and four-wheelers. */
+    private String routingUrl = "https://routing.openstreetmap.de/routed-car";
+
+    /**
+     * Foot profile. The demo server at router.project-osrm.org ignores the profile
+     * name and always routes on the car network, so walking needs a server that
+     * really publishes a foot profile (FOSSGIS routing.openstreetmap.de).
+     */
+    private String footRoutingUrl = "https://routing.openstreetmap.de/routed-foot";
 
     private int timeoutMs = 8000;
 
@@ -91,6 +99,22 @@ public class GeoProperties {
 
     public void setRoutingUrl(String routingUrl) {
         this.routingUrl = routingUrl;
+    }
+
+    public String getFootRoutingUrl() {
+        return footRoutingUrl;
+    }
+
+    public void setFootRoutingUrl(String footRoutingUrl) {
+        this.footRoutingUrl = footRoutingUrl;
+    }
+
+    /**
+     * The routing base URL for a mode. `/route/v1/...` and `/table/v1/...` are added
+     * by the callers, so one setting covers both services.
+     */
+    public String routingUrlFor(TravelMode mode) {
+        return mode == TravelMode.WALKING ? footRoutingUrl : routingUrl;
     }
 
     public int getTimeoutMs() {

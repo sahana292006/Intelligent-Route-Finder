@@ -7,6 +7,9 @@ import jakarta.validation.constraints.Size;
 /**
  * Editable profile fields. The email is the account identifier and stays read-only,
  * and no other account detail is accepted here.
+ *
+ * <p>The vehicle preference is optional: when no mode is given, the saved
+ * preference is cleared.
  */
 public record UpdateProfileRequest(
 
@@ -16,5 +19,13 @@ public record UpdateProfileRequest(
 
         @Size(max = 32, message = "Phone number must be 32 characters or fewer.")
         @Pattern(regexp = "^$|^[+()\\-\\s0-9]{6,32}$", message = "Enter a valid phone number.")
-        String phone) {
+        String phone,
+
+        String defaultMode,
+
+        String defaultFuel,
+
+        Double defaultEfficiency,
+
+        Double defaultPrice) {
 }

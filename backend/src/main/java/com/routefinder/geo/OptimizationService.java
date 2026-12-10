@@ -1,13 +1,12 @@
 package com.routefinder.geo;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
-import java.util.StringJoiner;
 
 /**
  * Re-orders delivery stops using real road-network distances.
@@ -17,8 +16,13 @@ import java.util.StringJoiner;
  * the actual route in the chosen order, which means the distance and travel time
  * shown to the user still come from the routing engine's own response.
  *
- * <p>Fuel is an estimate: litres = road kilometres ÷ the caller's km-per-litre.
- * No live traffic, fuel-price or road-condition data is used.
+ * <p>The stop-order search itself lives in {@link RouteOptimizer} and is unchanged.
+ * This service only feeds it the matrix of the selected travel mode and turns the
+ * result into a screen-ready response.
+ *
+ * <p>Fuel, energy and cost are estimates: the user supplies the vehicle's
+ * efficiency and the price. No live traffic, fuel-price or road-condition data is
+ * used.
  */
 @Service
 public class OptimizationService {
@@ -26,19 +30,11 @@ public class OptimizationService {
     private static final Logger log = LoggerFactory.getLogger(OptimizationService.class);
 
     private static final int MAX_STOPS = 24;
-    private static final double DEFAULT_FUEL_KM_PER_LITRE = 15.0;
-    private static final String MATRIX_SOURCE = "OSRM road distance matrix";
-    private static final String NOTE =
-            "Optimised with road distances and free-flow driving times from OSRM. "
-                    + "Fuel is an estimate from distance and your km-per-litre value. "
-                    + "No live traffic, road works or fuel prices are used.";
 
-    private final OsmClient osmClient;
-    private final GeoProperties properties;
+    private final RoadMatrixClient matrices;
 
-    public OptimizationService(OsmClient osmClient, GeoProperties properties) {
-        this.osmClient = osmClient;
-        this.properties = properties;
+    public OptimizationService(RoadMatrixClient matrices) {
+        this.matrices = matrices;
     }
 
     public OptimizeResponse optimize(OptimizeRequest request) {
@@ -62,21 +58,23 @@ public class OptimizationService {
             requireCoordinates(stop.lat(), stop.lon());
         }
 
-        double kmPerLitre = request.fuelKmPerLitre() == null
-                ? DEFAULT_FUEL_KM_PER_LITRE
-                : request.fuelKmPerLitre();
-        if (!(kmPerLitre > 0) || kmPerLitre > 100) {
-            throw new GeoBadRequestException("Fuel efficiency must be between 1 and 100 km per litre.");
-        }
+        TravelMode mode = TravelMode.from(request.mode())
+                .orElseThrow(() -> new GeoBadRequestException("Choose a valid travel mode."));
+
+        // Older clients sent only a km-per-litre value; treat that as petrol.
+        Double efficiency = request.efficiency() != null ? request.efficiency() : request.fuelKmPerLitre();
+        String fuelKey = request.fuelType();
+        if (fuelKey == null && efficiency != null) fuelKey = FuelType.PETROL.key();
+
+        EnergyCalculator.Vehicle vehicle = EnergyCalculator.resolve(
+                mode, fuelKey, efficiency, request.pricePerUnit(), request.currency());
 
         int count = stops.size();
         List<LatLng> points = new ArrayList<>(count + 1);
         points.add(start);
         for (OptimizeRequest.Stop stop : stops) points.add(stop.point());
 
-        double[][] duration = new double[count + 1][count + 1];
-        double[][] distance = new double[count + 1][count + 1];
-        fetchMatrix(points, duration, distance);
+        RoadMatrixClient.Matrix matrix = matrices.fetch(points, mode);
 
         int[] priority = new int[count];
         double[] deadlineSeconds = new double[count];
@@ -91,16 +89,17 @@ public class OptimizationService {
         for (int index = 0; index < count; index += 1) original[index] = index + 1;
 
         RouteOptimizer.Result solved =
-                RouteOptimizer.solve(duration, distance, priority, deadlineSeconds);
+                RouteOptimizer.solve(matrix.duration(), matrix.distance(), priority, deadlineSeconds);
 
-        OptimizeResponse.Metrics before = measure(original, distance, duration, kmPerLitre);
-        OptimizeResponse.Metrics after = measure(solved.order(), distance, duration, kmPerLitre);
+        OptimizeResponse.Metrics before = measure(original, matrix, vehicle);
+        OptimizeResponse.Metrics after = measure(solved.order(), matrix, vehicle);
 
-        boolean changed = !java.util.Arrays.equals(original, solved.order());
+        boolean changed = !Arrays.equals(original, solved.order());
         boolean deadlinesMet = solved.latenessSeconds() <= 0.5;
+        EnergyEstimate energy = EnergyCalculator.estimate(after.distanceMeters(), vehicle);
 
-        log.info("Optimized {} stop(s) with {}: {} m -> {} m, {} s -> {} s",
-                count, solved.exact() ? "exact DP" : "2-opt heuristic",
+        log.info("Optimized {} stop(s) by {} with {}: {} m -> {} m, {} s -> {} s",
+                count, mode.key(), solved.exact() ? "exact DP" : "2-opt heuristic",
                 Math.round(before.distanceMeters()), Math.round(after.distanceMeters()),
                 Math.round(before.durationSeconds()), Math.round(after.durationSeconds()));
 
@@ -110,79 +109,53 @@ public class OptimizationService {
                 after,
                 before.distanceMeters() - after.distanceMeters(),
                 before.durationSeconds() - after.durationSeconds(),
-                before.fuelLitres() - after.fuelLitres(),
-                kmPerLitre,
-                MATRIX_SOURCE,
+                vehicle.motorised()
+                        ? EnergyCalculator.round(before.fuelAmount() - after.fuelAmount(), 3)
+                        : null,
+                vehicle.motorised()
+                        ? EnergyCalculator.round(before.energyCost() - after.energyCost(), 2)
+                        : null,
+                mode.key(),
+                mode.label(),
+                energy,
+                "OSRM road distance matrix (" + mode.profileLabel() + ")",
                 solved.method(),
                 changed,
                 deadlinesMet,
-                itinerary(stops, solved.order(), duration, deadlineSeconds),
-                reasons(stops, priority, deadlineSeconds, solved, before, after, changed),
-                NOTE);
-    }
-
-    /* ---------------- road distance matrix ---------------- */
-
-    private void fetchMatrix(List<LatLng> points, double[][] duration, double[][] distance) {
-        StringJoiner coordinates = new StringJoiner(";");
-        for (LatLng point : points) coordinates.add(point.lon() + "," + point.lat());
-
-        String url = properties.getRoutingUrl()
-                + "/table/v1/driving/" + coordinates
-                + "?annotations=duration,distance";
-
-        JsonNode root = osmClient.getJsonIncludingErrorBody(url, "routing");
-        String code = root.path("code").asText("");
-        if (!"Ok".equals(code)) {
-            throw new GeoServiceException(
-                    "The routing service could not measure the road distances between these stops ("
-                            + (code.isEmpty() ? "no code" : code) + "). Check the locations and try again.");
-        }
-
-        JsonNode durations = root.path("durations");
-        JsonNode distances = root.path("distances");
-        int count = points.size();
-
-        if (!durations.isArray() || durations.size() != count
-                || !distances.isArray() || distances.size() != count) {
-            throw new GeoServiceException(
-                    "The routing service returned an incomplete distance table. Please try again.");
-        }
-
-        for (int from = 0; from < count; from += 1) {
-            JsonNode durationRow = durations.get(from);
-            JsonNode distanceRow = distances.get(from);
-            for (int to = 0; to < count; to += 1) {
-                JsonNode seconds = durationRow.get(to);
-                JsonNode metres = distanceRow.get(to);
-                if (seconds == null || seconds.isNull() || metres == null || metres.isNull()) {
-                    throw new GeoBadRequestException(
-                            "One of these stops is not connected to the others by road. "
-                                    + "Remove it or pick a nearby address.");
-                }
-                duration[from][to] = seconds.asDouble();
-                distance[from][to] = metres.asDouble();
-            }
-        }
+                itinerary(stops, solved.order(), matrix.duration(), deadlineSeconds),
+                reasons(stops, priority, deadlineSeconds, solved, before, after, changed, mode, vehicle),
+                note(mode, vehicle));
     }
 
     /* ---------------- helpers ---------------- */
 
     private static OptimizeResponse.Metrics measure(
-            int[] order, double[][] distance, double[][] duration, double kmPerLitre) {
+            int[] order, RoadMatrixClient.Matrix matrix, EnergyCalculator.Vehicle vehicle) {
         double metres = 0;
         double seconds = 0;
         int previous = 0;
         for (int node : order) {
-            metres += distance[previous][node];
-            seconds += duration[previous][node];
+            metres += matrix.distance()[previous][node];
+            seconds += matrix.duration()[previous][node];
             previous = node;
         }
-        return new OptimizeResponse.Metrics(metres, seconds, fuelLitres(metres, kmPerLitre));
+
+        EnergyEstimate energy = EnergyCalculator.estimate(metres, vehicle);
+        double amount = energy == null ? 0 : energy.consumption();
+        String unit = energy == null ? "" : energy.consumptionUnit();
+        double cost = energy == null ? 0 : energy.cost();
+        return new OptimizeResponse.Metrics(metres, seconds, amount, unit, cost);
     }
 
-    private static double fuelLitres(double metres, double kmPerLitre) {
-        return (metres / 1000.0) / kmPerLitre;
+    private static String note(TravelMode mode, EnergyCalculator.Vehicle vehicle) {
+        if (!vehicle.motorised()) {
+            return "Optimised with the OSRM foot profile, so walking times use foot paths. "
+                    + "Walking uses no fuel, so no fuel or cost figure is shown.";
+        }
+        return "Optimised with the OSRM car road network and free-flow driving times. "
+                + "Fuel or energy use is an estimate from the road distance, your "
+                + vehicle.fuel().efficiencyUnit() + " value and your price. "
+                + "No live traffic, road works or fuel prices are used.";
     }
 
     private static List<String> ids(List<OptimizeRequest.Stop> stops, int[] order) {
@@ -219,7 +192,9 @@ public class OptimizationService {
             RouteOptimizer.Result solved,
             OptimizeResponse.Metrics before,
             OptimizeResponse.Metrics after,
-            boolean changed) {
+            boolean changed,
+            TravelMode mode,
+            EnergyCalculator.Vehicle vehicle) {
 
         List<String> reasons = new ArrayList<>();
 
@@ -235,6 +210,7 @@ public class OptimizationService {
         }
 
         reasons.add("Method: " + solved.method() + ".");
+        reasons.add("Travel mode: " + mode.label() + " — " + mode.profileLabel() + ".");
 
         boolean hasDeadline = false;
         boolean hasUrgent = false;
@@ -260,11 +236,24 @@ public class OptimizationService {
             reasons.add("No deadlines or priorities were set, so the order purely minimizes driving time.");
         }
 
-        reasons.add(String.format(
-                "Estimated fuel: %.2f L for the optimized order (%.2f L before), based on road distance and "
-                        + "the km-per-litre value you entered.",
-                after.fuelLitres(),
-                before.fuelLitres()));
+        if (vehicle.motorised()) {
+            reasons.add(String.format(
+                    "Estimated %s use: %.2f %s for the optimized order (%.2f %s before), at %s %s. "
+                            + "This is an estimate, not measured consumption.",
+                    vehicle.fuel().label().toLowerCase(java.util.Locale.ROOT),
+                    after.fuelAmount(),
+                    after.fuelUnit(),
+                    before.fuelAmount(),
+                    before.fuelUnit(),
+                    vehicle.efficiency(),
+                    vehicle.fuel().efficiencyUnit()));
+            reasons.add(String.format(
+                    "Estimated cost: %s %.2f for the optimized order (%s %.2f before).",
+                    vehicle.currency(),
+                    after.energyCost(),
+                    vehicle.currency(),
+                    before.energyCost()));
+        }
 
         return reasons;
     }
