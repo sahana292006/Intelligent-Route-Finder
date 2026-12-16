@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Replans a journey that is already running, after the driver left the plan.
@@ -23,6 +24,9 @@ import java.util.List;
  *   <li>the result is measured from the driver's current position, not the
  *       original start, so the remaining time and cost are honest.</li>
  * </ol>
+ *
+ * <p>Each remaining stop keeps its priority and delivery duration, and the
+ * returned duration includes the delivery duration at every remaining stop.
  */
 @Service
 public class JourneyService {
@@ -30,6 +34,7 @@ public class JourneyService {
     private static final Logger log = LoggerFactory.getLogger(JourneyService.class);
 
     private static final int MAX_STOPS = 24;
+    private static final int MAX_DELIVERY_MINUTES = 24 * 60;
     private static final double DEFAULT_THRESHOLD = 80;
     private static final double STABLE_METRES = 150;
     private static final double STABLE_TOLERANCE = 1.15;
@@ -83,19 +88,18 @@ public class JourneyService {
         RoadMatrixClient.Matrix matrix = matrices.fetch(points, mode);
 
         int[] priority = new int[count];
-        double[] deadlineSeconds = new double[count];
+        double[] deliverySeconds = new double[count];
         for (int index = 0; index < count; index += 1) {
             OptimizeRequest.Stop stop = stops.get(index);
             priority[index] = rank(stop.priority());
-            Double minutes = stop.deadlineMinutes();
-            deadlineSeconds[index] = minutes == null || minutes <= 0 ? 0 : minutes * 60;
+            deliverySeconds[index] = deliverySeconds(stop.deliveryMinutes());
         }
 
         int[] incoming = new int[count];
         for (int index = 0; index < count; index += 1) incoming[index] = index + 1;
 
         RouteOptimizer.Result solved =
-                RouteOptimizer.solve(matrix.duration(), matrix.distance(), priority, deadlineSeconds);
+                RouteOptimizer.solve(matrix.duration(), matrix.distance(), priority, deliverySeconds);
         int[] order = solved.order();
 
         // Keep the stop the driver is already next to. Move it to the front only
@@ -124,33 +128,37 @@ public class JourneyService {
         }
 
         double metres = 0;
-        double seconds = 0;
+        double driving = 0;
+        double delivery = 0;
+        for (double seconds : deliverySeconds) delivery += seconds;
         int previous = 0;
         for (int node : order) {
             metres += matrix.distance()[previous][node];
-            seconds += matrix.duration()[previous][node];
+            driving += matrix.duration()[previous][node];
             previous = node;
         }
+        double totalSeconds = driving + delivery;
 
         boolean changed = !Arrays.equals(incoming, order);
         EnergyEstimate energy = EnergyCalculator.estimate(metres, vehicle);
 
-        log.info("Replanned {} remaining stop(s) for {}: {} m, {} s", count, mode.key(),
-                Math.round(metres), Math.round(seconds));
+        log.info("Replanned {} remaining stop(s) for {}: {} m, {} s total",
+                count, mode.key(), Math.round(metres), Math.round(totalSeconds));
 
         return new JourneyResponse(
                 ids(stops, order),
                 solved.method(),
                 reason(count, changed, pinnedId, stops, mode, threshold),
                 metres,
-                seconds,
+                totalSeconds,
                 energy,
                 changed,
                 threshold,
                 pinnedId,
                 "Only the remaining stops were optimized from your current position. "
                         + "Completed stops are not part of this route and cannot come back. "
-                        + "Time is a free-flow estimate; fuel and cost are estimates from your own values.");
+                        + "Time includes the delivery duration at every remaining stop and is a "
+                        + "free-flow estimate; fuel and cost are estimates from your own values.");
     }
 
     private static String reason(
@@ -164,7 +172,8 @@ public class JourneyService {
         if (changed) {
             text.append("The ").append(count).append(" remaining stop")
                     .append(count == 1 ? " was" : "s were")
-                    .append(" re-ordered to reduce driving time on the ").append(mode.label().toLowerCase())
+                    .append(" re-ordered using road time, delivery duration and priority on the ")
+                    .append(mode.label().toLowerCase(Locale.ROOT))
                     .append(" route.");
         } else {
             text.append("The remaining ").append(count).append(" stop")
@@ -228,12 +237,18 @@ public class JourneyService {
     }
 
     private static int rank(String priority) {
-        if (priority == null) return RouteOptimizer.NORMAL;
-        return switch (priority.trim().toLowerCase()) {
-            case "urgent", "high" -> RouteOptimizer.URGENT;
+        if (priority == null) return RouteOptimizer.MEDIUM;
+        return switch (priority.trim().toLowerCase(Locale.ROOT)) {
+            case "high", "urgent" -> RouteOptimizer.HIGH;
             case "low" -> RouteOptimizer.LOW;
-            default -> RouteOptimizer.NORMAL;
+            default -> RouteOptimizer.MEDIUM;
         };
+    }
+
+    private static double deliverySeconds(Integer minutes) {
+        if (minutes == null || minutes <= 0) return 0;
+        int capped = Math.min(minutes, MAX_DELIVERY_MINUTES);
+        return capped * 60.0;
     }
 
     private static void requireCoordinates(double lat, double lon) {

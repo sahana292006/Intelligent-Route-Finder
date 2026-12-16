@@ -212,10 +212,22 @@ public class GeocodingService {
         return List.copyOf(suggestions);
     }
 
-    /** Names the place at a coordinate, used by "Use My Current Location". */
+    /**
+     * Names the place at a coordinate, used by "Use My Current Location".
+     *
+     * <p>The lookup asks for locality-level detail (zoom 15). A building or road
+     * level lookup (zoom 18) returns the nearest road and its OSM suburb, which in
+     * Davanagere can name "K.T. Jambanna Nagara" for places that are really in
+     * Vinoba Nagar or another nearby area. The label is built from the structured
+     * address fields (locality, area, city, state), never from a guessed street.
+     *
+     * <p>The returned coordinates are always the caller's own device coordinates,
+     * not the nearby OSM object's position, so the route starts exactly where the
+     * device is.
+     */
     public PlaceResult reverse(double lat, double lon) {
         String url = properties.getGeocodeUrl()
-                + "/reverse?format=jsonv2&zoom=18&addressdetails=1&accept-language=en"
+                + "/reverse?format=jsonv2&zoom=15&addressdetails=1&accept-language=en"
                 + "&lat=" + lat + "&lon=" + lon;
 
         JsonNode root = osmClient.getJson(url, "address lookup", Map.of("Accept-Language", "en"));
@@ -223,10 +235,8 @@ public class GeocodingService {
             throw new GeoNotFoundException("We couldn't name this location. You can type the address instead.");
         }
 
-        Double resultLat = number(root, "lat");
-        Double resultLon = number(root, "lon");
-        String label = text(root, "display_name");
-        if (resultLat == null || resultLon == null || label.isBlank()) {
+        String label = reverseLabel(root);
+        if (label.isBlank()) {
             throw new GeoNotFoundException("We couldn't name this location. You can type the address instead.");
         }
 
@@ -234,8 +244,43 @@ public class GeocodingService {
         // returned even outside the city — with inArea telling the browser that
         // this is not a Davanagere address.
         boolean inArea = insideAreaBox(lat, lon) || mentionsArea(root);
-        String name = text(root, "name");
-        return new PlaceResult(name.isBlank() ? label : name, label, resultLat, resultLon, inArea);
+        String name = reverseName(root, label);
+        return new PlaceResult(name, label, lat, lon, inArea);
+    }
+
+    /**
+     * Readable place label from the structured address: the most specific
+     * locality first, then its area/suburb, city and state, without duplicates.
+     */
+    private static String reverseLabel(JsonNode root) {
+        JsonNode address = root.path("address");
+        if (address.isObject()) {
+            List<String> parts = new ArrayList<>();
+            Set<String> seen = new LinkedHashSet<>();
+            for (String field : List.of(
+                    "neighbourhood", "quarter", "locality", "hamlet", "village", "town",
+                    "suburb", "city", "state_district", "state")) {
+                String value = text(address, field).trim();
+                if (!value.isEmpty() && seen.add(compact(value))) {
+                    parts.add(value);
+                }
+            }
+            if (!parts.isEmpty()) {
+                return String.join(", ", parts);
+            }
+        }
+
+        // Older or unusual responses may carry only display_name. Keep it as-is;
+        // it is real OpenStreetMap data, not an invented address.
+        return text(root, "display_name").trim();
+    }
+
+    /** Short name for the place: the first locality part of the label. */
+    private static String reverseName(JsonNode root, String label) {
+        String first = label.split(",")[0].trim();
+        if (!first.isEmpty()) return first;
+        String name = text(root, "name").trim();
+        return name.isEmpty() ? label : name;
     }
 
     /* ---------------- lookups ---------------- */

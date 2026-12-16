@@ -16,34 +16,46 @@ import java.util.List;
  *
  * <p>Selection rules, in this order:
  * <ol>
- *   <li>an order that meets the delivery deadlines always beats one that misses
- *       them, however much longer it is;</li>
- *   <li>otherwise the shortest driving time wins;</li>
- *   <li>near-equal options are decided by distance, then by how many times a
- *       lower-priority stop is placed ahead of an urgent one.</li>
+ *   <li>The estimated total journey time is the driving time plus the delivery
+ *       duration at every stop. The time spent at a stop is added before the
+ *       arrival at the next stop.</li>
+ *   <li>Priority rule: every time a lower-priority stop is placed before a
+ *       higher-priority stop, the order's score increases by
+ *       {@link #PRIORITY_PENALTY_SECONDS} for each priority level between them
+ *       (High is two levels above Low, so that pair adds 10 minutes).</li>
+ *   <li>The optimizer chooses the order with the lowest score: driving time plus
+ *       the priority penalty. Priority therefore carries greater weight, but it
+ *       does not guarantee a fixed order if the extra driving is large. Near-equal
+ *       scores are decided by distance, then by the number of inversions.</li>
  * </ol>
  */
 final class RouteOptimizer {
 
-    /** Priority ranks: lower is more urgent. */
-    static final int URGENT = 0;
-    static final int NORMAL = 1;
+    /** Priority ranks: lower is more important. */
+    static final int HIGH = 0;
+    static final int MEDIUM = 1;
     static final int LOW = 2;
+
+    /** Score added for one lower-priority stop placed before a higher-priority one, per level. */
+    static final double PRIORITY_PENALTY_SECONDS = 300;
 
     /** Exact search is cheap below this size (10! is 3.6M, the DP is far smaller). */
     static final int EXACT_LIMIT = 10;
 
-    /** Two orders whose driving times differ by less than this are "near-equal". */
-    private static final double TIE_SECONDS = 60;
-
     record Result(
             int[] order,
             String method,
-            double durationSeconds,
+            double drivingSeconds,
+            double deliverySeconds,
+            double totalSeconds,
             double distanceMeters,
-            double latenessSeconds,
+            double priorityPenaltySeconds,
             int priorityInversions,
             boolean exact) {
+
+        double scoreSeconds() {
+            return drivingSeconds + priorityPenaltySeconds;
+        }
     }
 
     private RouteOptimizer() {
@@ -53,34 +65,39 @@ final class RouteOptimizer {
      * @param duration        (n+1)×(n+1) driving seconds; index 0 is the start,
      *                        destinations are 1..n
      * @param distance        (n+1)×(n+1) driving metres, same indexing
-     * @param priority        per destination, a {@link #URGENT}/{@link #NORMAL}/{@link #LOW} rank
-     * @param deadlineSeconds per destination, allowed driving seconds from departure
-     *                        (0 when the delivery has no deadline)
+     * @param priority        per destination, a {@link #HIGH}/{@link #MEDIUM}/{@link #LOW} rank
+     * @param deliverySeconds per destination, time spent delivering at that stop
      */
-    static Result solve(double[][] duration, double[][] distance, int[] priority, double[] deadlineSeconds) {
+    static Result solve(
+            double[][] duration,
+            double[][] distance,
+            int[] priority,
+            double[] deliverySeconds) {
         int destinationCount = priority.length;
         if (destinationCount <= 1) {
             int[] single = new int[destinationCount];
             for (int i = 0; i < destinationCount; i += 1) single[i] = i + 1;
-            return evaluate(single, "no alternative order", duration, distance, priority, deadlineSeconds, true);
+            return evaluate(
+                    single, "no alternative order", duration, distance, priority, deliverySeconds, true);
         }
 
         List<int[]> candidates = new ArrayList<>();
         int[] nearest = nearestNeighbour(duration, null);
         candidates.add(nearest);
-        candidates.add(twoOpt(nearest, duration));
+        candidates.add(twoOpt(nearest, duration, priority));
 
         boolean exact = destinationCount <= EXACT_LIMIT;
-        if (exact) candidates.add(exactOrder(duration));
+        if (exact) candidates.add(exactOrder(duration, priority));
 
-        if (hasDeadline(deadlineSeconds) || hasMixedPriority(priority)) {
-            candidates.add(nearestNeighbour(duration, priority));
-            candidates.add(deadlineOrder(duration, priority, deadlineSeconds));
+        if (hasNonDefaultPriority(priority)) {
+            int[] priorityFirst = nearestNeighbour(duration, priority);
+            candidates.add(priorityFirst);
+            candidates.add(twoOpt(priorityFirst, duration, priority));
         }
 
         Result best = null;
         for (int[] order : candidates) {
-            Result candidate = evaluate(order, "", duration, distance, priority, deadlineSeconds, exact);
+            Result candidate = evaluate(order, "", duration, distance, priority, deliverySeconds, exact);
             if (best == null || better(candidate, best)) best = candidate;
         }
 
@@ -88,9 +105,11 @@ final class RouteOptimizer {
         return new Result(
                 best.order(),
                 describeMethod(destinationCount, exact),
-                best.durationSeconds(),
+                best.drivingSeconds(),
+                best.deliverySeconds(),
+                best.totalSeconds(),
                 best.distanceMeters(),
-                best.latenessSeconds(),
+                best.priorityPenaltySeconds(),
                 best.priorityInversions(),
                 exact);
     }
@@ -110,52 +129,62 @@ final class RouteOptimizer {
             double[][] duration,
             double[][] distance,
             int[] priority,
-            double[] deadlineSeconds,
+            double[] deliverySeconds,
             boolean exact) {
-        double seconds = 0;
+        double driving = 0;
         double metres = 0;
-        double late = 0;
+        double elapsed = 0;
+        double penalty = 0;
         int inversions = 0;
         int previous = 0;
 
         for (int position = 0; position < order.length; position += 1) {
             int node = order[position];
-            seconds += duration[previous][node];
+            double leg = duration[previous][node];
+            driving += leg;
+            elapsed += leg;
             metres += distance[previous][node];
             previous = node;
 
-            double deadline = deadlineSeconds[node - 1];
-            if (deadline > 0 && seconds > deadline) late += seconds - deadline;
-
             for (int earlier = 0; earlier < position; earlier += 1) {
-                if (priority[order[earlier] - 1] > priority[node - 1]) inversions += 1;
+                int earlierRank = priority[order[earlier] - 1];
+                int rank = priority[node - 1];
+                if (earlierRank > rank) {
+                    inversions += 1;
+                    penalty += (earlierRank - rank) * PRIORITY_PENALTY_SECONDS;
+                }
             }
+
+            // Delivery time is added before the arrival at the next stop.
+            elapsed += deliverySeconds[node - 1];
         }
 
-        return new Result(order, method, seconds, metres, late, inversions, exact);
+        double delivery = 0;
+        for (double seconds : deliverySeconds) delivery += seconds;
+
+        return new Result(order, method, driving, delivery, elapsed, metres, penalty, inversions, exact);
     }
 
-    /** Deadline feasibility first, then driving time, then distance, then priority. */
+    /** Lowest score (driving time plus priority penalty), then distance, then inversions. */
     private static boolean better(Result candidate, Result incumbent) {
-        if (candidate.latenessSeconds() < incumbent.latenessSeconds() - 0.5) return true;
-        if (candidate.latenessSeconds() > incumbent.latenessSeconds() + 0.5) return false;
-
-        if (candidate.durationSeconds() < incumbent.durationSeconds() - TIE_SECONDS) return true;
-        if (candidate.durationSeconds() > incumbent.durationSeconds() + TIE_SECONDS) return false;
+        double candidateScore = candidate.scoreSeconds();
+        double incumbentScore = incumbent.scoreSeconds();
+        if (candidateScore < incumbentScore - 1e-6) return true;
+        if (candidateScore > incumbentScore + 1e-6) return false;
 
         if (candidate.priorityInversions() != incumbent.priorityInversions()) {
             return candidate.priorityInversions() < incumbent.priorityInversions();
         }
         if (candidate.distanceMeters() < incumbent.distanceMeters() - 1) return true;
         if (candidate.distanceMeters() > incumbent.distanceMeters() + 1) return false;
-        return candidate.durationSeconds() < incumbent.durationSeconds();
+        return candidate.drivingSeconds() < incumbent.drivingSeconds();
     }
 
     /* ---------------- candidate orders ---------------- */
 
     /**
-     * Greedy nearest neighbour. When priorities are supplied, more urgent stops
-     * are taken first and distance only decides within the same priority.
+     * Greedy nearest neighbour. When priorities are supplied, higher-priority
+     * stops are taken first and distance only decides within the same priority.
      */
     static int[] nearestNeighbour(double[][] duration, int[] priority) {
         int count = duration.length - 1;
@@ -184,41 +213,12 @@ final class RouteOptimizer {
         return order;
     }
 
-    /** Earliest deadline first, then priority, then distance. */
-    static int[] deadlineOrder(double[][] duration, int[] priority, double[] deadlineSeconds) {
-        int count = priority.length;
-        boolean[] used = new boolean[count];
-        int[] order = new int[count];
-        int previous = 0;
-
-        for (int position = 0; position < count; position += 1) {
-            int best = -1;
-            for (int candidate = 0; candidate < count; candidate += 1) {
-                if (used[candidate]) continue;
-                if (best < 0) {
-                    best = candidate;
-                    continue;
-                }
-                int byDeadline = Double.compare(limit(deadlineSeconds[candidate]), limit(deadlineSeconds[best]));
-                if (byDeadline != 0) {
-                    if (byDeadline < 0) best = candidate;
-                    continue;
-                }
-                if (priority[candidate] != priority[best]) {
-                    if (priority[candidate] < priority[best]) best = candidate;
-                    continue;
-                }
-                if (duration[previous][candidate + 1] < duration[previous][best + 1]) best = candidate;
-            }
-            used[best] = true;
-            order[position] = best + 1;
-            previous = best + 1;
-        }
-        return order;
-    }
-
-    /** Optimal driving time for an open path starting at 0, by Held–Karp DP. */
-    static int[] exactOrder(double[][] duration) {
+    /**
+     * Optimal order by Held–Karp dynamic programming for the score used by this
+     * optimizer: driving time plus the priority penalty. Service durations are
+     * the same for every order, so they are added to the total afterwards.
+     */
+    static int[] exactOrder(double[][] duration, int[] priority) {
         int count = duration.length - 1;
         if (count == 0) return new int[0];
 
@@ -238,7 +238,9 @@ final class RouteOptimizer {
                 for (int next = 0; next < count; next += 1) {
                     if ((mask & (1 << next)) != 0) continue;
                     int nextMask = mask | (1 << next);
-                    double nextCost = cost + duration[last + 1][next + 1];
+                    double nextCost = cost
+                            + duration[last + 1][next + 1]
+                            + addedPenalty(mask, next, priority);
                     if (nextCost < best[nextMask][next]) {
                         best[nextMask][next] = nextCost;
                         parent[nextMask][next] = last;
@@ -265,10 +267,21 @@ final class RouteOptimizer {
         return order;
     }
 
-    /** Reverses every segment of the route and keeps any reversal that shortens it. */
-    static int[] twoOpt(int[] initial, double[][] duration) {
+    /** Priority penalty caused by appending {@code next} after the stops in {@code mask}. */
+    private static double addedPenalty(int mask, int next, int[] priority) {
+        double penalty = 0;
+        for (int earlier = 0; earlier < priority.length; earlier += 1) {
+            if ((mask & (1 << earlier)) == 0) continue;
+            int gap = priority[earlier] - priority[next];
+            if (gap > 0) penalty += gap * PRIORITY_PENALTY_SECONDS;
+        }
+        return penalty;
+    }
+
+    /** Reverses every segment of the route and keeps any reversal that lowers its score. */
+    static int[] twoOpt(int[] initial, double[][] duration, int[] priority) {
         int[] best = initial.clone();
-        double bestCost = pathCost(best, duration);
+        double bestCost = orderScore(best, duration, priority);
         boolean improved = true;
         int guard = 0;
 
@@ -279,7 +292,7 @@ final class RouteOptimizer {
                 for (int to = from + 1; to < best.length; to += 1) {
                     int[] candidate = best.clone();
                     reverse(candidate, from, to);
-                    double cost = pathCost(candidate, duration);
+                    double cost = orderScore(candidate, duration, priority);
                     if (cost < bestCost - 1e-9) {
                         best = candidate;
                         bestCost = cost;
@@ -301,31 +314,27 @@ final class RouteOptimizer {
         }
     }
 
-    private static double pathCost(int[] order, double[][] duration) {
+    /** Driving time plus the priority penalty for the whole order. */
+    private static double orderScore(int[] order, double[][] duration, int[] priority) {
         double seconds = 0;
+        double penalty = 0;
         int previous = 0;
-        for (int node : order) {
+        for (int position = 0; position < order.length; position += 1) {
+            int node = order[position];
             seconds += duration[previous][node];
+            for (int earlier = 0; earlier < position; earlier += 1) {
+                int gap = priority[order[earlier] - 1] - priority[node - 1];
+                if (gap > 0) penalty += gap * PRIORITY_PENALTY_SECONDS;
+            }
             previous = node;
         }
-        return seconds;
+        return seconds + penalty;
     }
 
-    private static boolean hasDeadline(double[] deadlineSeconds) {
-        for (double deadline : deadlineSeconds) {
-            if (deadline > 0) return true;
-        }
-        return false;
-    }
-
-    private static boolean hasMixedPriority(int[] priority) {
+    private static boolean hasNonDefaultPriority(int[] priority) {
         for (int rank : priority) {
-            if (rank != NORMAL) return true;
+            if (rank != MEDIUM) return true;
         }
         return false;
-    }
-
-    private static double limit(double deadline) {
-        return deadline > 0 ? deadline : Double.MAX_VALUE;
     }
 }
