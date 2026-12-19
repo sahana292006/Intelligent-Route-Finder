@@ -98,8 +98,8 @@ public class JourneyService {
         int[] incoming = new int[count];
         for (int index = 0; index < count; index += 1) incoming[index] = index + 1;
 
-        RouteOptimizer.Result solved =
-                RouteOptimizer.solve(matrix.duration(), matrix.distance(), priority, deliverySeconds);
+        RouteOptimizer.Result solved = RouteOptimizer.solve(
+                matrix.duration(), matrix.distance(), priority, deliverySeconds, vehicle.motorised());
         int[] order = solved.order();
 
         // Keep the stop the driver is already next to. Move it to the front only
@@ -237,10 +237,11 @@ public class JourneyService {
     }
 
     private static int rank(String priority) {
-        if (priority == null) return RouteOptimizer.MEDIUM;
+        if (priority == null || priority.isBlank()) return RouteOptimizer.MEDIUM;
         return switch (priority.trim().toLowerCase(Locale.ROOT)) {
             case "high", "urgent" -> RouteOptimizer.HIGH;
             case "low" -> RouteOptimizer.LOW;
+            case "medium" -> RouteOptimizer.MEDIUM;
             default -> RouteOptimizer.MEDIUM;
         };
     }

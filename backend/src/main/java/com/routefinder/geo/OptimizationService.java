@@ -17,10 +17,13 @@ import java.util.Locale;
  * the actual route in the chosen order, which means the distance and travel time
  * shown to the user still come from the routing engine's own response.
  *
- * <p>Each destination carries a priority (High, Medium or Low) and a delivery
- * duration. The optimizer scores an order by driving time plus a priority
- * penalty, and adds every delivery duration to the estimated total journey time.
- * Delivery time at one stop is included before the arrival at the next stop.
+ * <p>Orders are compared with a normalized balanced objective: road distance
+ * (35%), driving time (35%), estimated fuel use (15%) and estimated fuel cost
+ * (15%). Fuel and cost come from the user's own vehicle values. Priority is
+ * optional: when no High or Low priority is selected, only the balanced
+ * objective decides. When priority is selected, its benefit is weighed against
+ * the real extra distance, time and cost, so a high-priority stop is not forced
+ * first at any cost.
  *
  * <p>Fuel, energy and cost are estimates: the user supplies the vehicle's
  * efficiency and the price. No live traffic, fuel-price or road-condition data is
@@ -83,6 +86,7 @@ public class OptimizationService {
         double[] deliverySeconds = new double[count];
         for (int index = 0; index < count; index += 1) {
             OptimizeRequest.Stop stop = stops.get(index);
+            // An unselected priority is normal scheduling importance and adds no penalty.
             priority[index] = rank(stop.priority());
             deliverySeconds[index] = deliverySeconds(stop.deliveryMinutes());
         }
@@ -90,17 +94,30 @@ public class OptimizationService {
         int[] original = new int[count];
         for (int index = 0; index < count; index += 1) original[index] = index + 1;
 
-        RouteOptimizer.Result solved =
-                RouteOptimizer.solve(matrix.duration(), matrix.distance(), priority, deliverySeconds);
+        boolean priorityUsed = RouteOptimizer.hasNonDefaultPriority(priority);
+        RouteOptimizer.Result solved = RouteOptimizer.solve(
+                matrix.duration(), matrix.distance(), priority, deliverySeconds, vehicle.motorised());
+        RouteOptimizer.Result balanced = solved;
+        if (priorityUsed) {
+            int[] neutral = new int[count];
+            Arrays.fill(neutral, RouteOptimizer.MEDIUM);
+            balanced = RouteOptimizer.solve(
+                    matrix.duration(), matrix.distance(), neutral, deliverySeconds, vehicle.motorised());
+        }
 
         OptimizeResponse.Metrics before = measure(original, matrix, deliverySeconds, vehicle);
         OptimizeResponse.Metrics after = measure(solved.order(), matrix, deliverySeconds, vehicle);
+        OptimizeResponse.Metrics balancedAfter = measure(balanced.order(), matrix, deliverySeconds, vehicle);
 
         boolean changed = !Arrays.equals(original, solved.order());
         EnergyEstimate energy = EnergyCalculator.estimate(after.distanceMeters(), vehicle);
 
-        log.info("Optimized {} stop(s) by {} with {}: {} m -> {} m, total {} s -> {} s",
+        String tradeoff = tradeoff(
+                priorityUsed, solved, balanced, after, balancedAfter, vehicle);
+
+        log.info("Optimized {} stop(s) by {} with {} (priority {}): {} m -> {} m, total {} s -> {} s",
                 count, mode.key(), solved.exact() ? "exact DP" : "2-opt heuristic",
+                priorityUsed ? "used" : "not used",
                 Math.round(before.distanceMeters()), Math.round(after.distanceMeters()),
                 Math.round(before.durationSeconds()), Math.round(after.durationSeconds()));
 
@@ -123,8 +140,10 @@ public class OptimizationService {
                 solved.method(),
                 changed,
                 itinerary(stops, solved.order(), matrix.duration(), deliverySeconds),
-                reasons(stops, solved, before, after, changed, mode, vehicle),
-                note(mode, vehicle));
+                reasons(stops, solved, before, after, changed, mode, vehicle, priorityUsed, tradeoff),
+                note(mode, vehicle),
+                priorityUsed,
+                tradeoff);
     }
 
     /* ---------------- helpers ---------------- */
@@ -155,13 +174,53 @@ public class OptimizationService {
         return new OptimizeResponse.Metrics(metres, total, driving, amount, unit, cost);
     }
 
+    /**
+     * Explains the physical cost of moving high-priority stops earlier when the
+     * priority-aware order is worse than the best balanced order without priority.
+     */
+    private static String tradeoff(
+            boolean priorityUsed,
+            RouteOptimizer.Result solved,
+            RouteOptimizer.Result balanced,
+            OptimizeResponse.Metrics after,
+            OptimizeResponse.Metrics balancedAfter,
+            EnergyCalculator.Vehicle vehicle) {
+        if (!priorityUsed || Arrays.equals(solved.order(), balanced.order())) return null;
+
+        double extraMetres = after.distanceMeters() - balancedAfter.distanceMeters();
+        double extraSeconds = after.drivingSeconds() - balancedAfter.drivingSeconds();
+        double extraCost = after.energyCost() - balancedAfter.energyCost();
+
+        List<String> costs = new ArrayList<>();
+        if (extraMetres > 1) costs.add(String.format(Locale.ROOT, "%.1f km more road distance", extraMetres / 1000));
+        if (extraSeconds > 1) costs.add(minutes(extraSeconds) + " more driving time");
+        if (vehicle.motorised() && extraCost > 0.01) {
+            costs.add(String.format(Locale.ROOT, "%s %.2f more estimated fuel cost", vehicle.currency(), extraCost));
+        }
+        if (costs.isEmpty()) return null;
+
+        return "Priority trade-off: this order uses " + joinWords(costs)
+                + " than the best balanced order without priority. It visits higher-priority stops earlier, "
+                + "so the optimizer accepted this extra cost.";
+    }
+
+    private static String joinWords(List<String> parts) {
+        if (parts.size() == 1) return parts.get(0);
+        if (parts.size() == 2) return parts.get(0) + " and " + parts.get(1);
+        return String.join(", ", parts.subList(0, parts.size() - 1))
+                + " and " + parts.get(parts.size() - 1);
+    }
+
     private static String note(TravelMode mode, EnergyCalculator.Vehicle vehicle) {
         if (!vehicle.motorised()) {
-            return "Optimised with the OSRM foot profile, so walking times use foot paths. "
+            return "Optimized with the OSRM foot profile, so walking times use foot paths. "
+                    + "The balanced objective for walking is 50% road distance and 50% walking time. "
                     + "Total journey time includes the delivery duration at every stop. "
                     + "Walking uses no fuel, so no fuel or cost figure is shown.";
         }
-        return "Optimised with the OSRM car road network and free-flow driving times. "
+        return "Optimized with the OSRM car road network and free-flow driving times. "
+                + "The balanced objective is a normalized weighted sum of road distance (35%), "
+                + "driving time (35%), estimated fuel use (15%) and estimated fuel cost (15%). "
                 + "Total journey time includes the delivery duration at every stop. "
                 + "Fuel or energy use is an estimate from the road distance, your "
                 + vehicle.fuel().efficiencyUnit() + " value and your price. "
@@ -202,11 +261,12 @@ public class OptimizationService {
 
     private static String priorityLabel(int node, List<OptimizeRequest.Stop> stops) {
         String value = stops.get(node - 1).priority();
-        if (value == null) return "medium";
+        if (value == null || value.isBlank()) return "none";
         return switch (value.trim().toLowerCase(Locale.ROOT)) {
             case "high", "urgent" -> "high";
             case "low" -> "low";
-            default -> "medium";
+            case "medium" -> "medium";
+            default -> "none";
         };
     }
 
@@ -217,14 +277,18 @@ public class OptimizationService {
             OptimizeResponse.Metrics after,
             boolean changed,
             TravelMode mode,
-            EnergyCalculator.Vehicle vehicle) {
+            EnergyCalculator.Vehicle vehicle,
+            boolean priorityUsed,
+            String tradeoff) {
 
         List<String> reasons = new ArrayList<>();
 
         if (!changed) {
-            reasons.add("Your order is already the best found for these stops and priorities, so nothing was moved.");
+            reasons.add("Your order is already the best route found for these stops under the "
+                    + (priorityUsed ? "balanced objective and your priorities" : "balanced objective")
+                    + ", so nothing was moved.");
         } else {
-            reasons.add(String.format(
+            reasons.add(String.format(Locale.ROOT,
                     "Re-ordering the stops changes the route from %.1f km to %.1f km and the estimated "
                             + "total journey time from %s to %s.",
                     before.distanceMeters() / 1000,
@@ -233,26 +297,56 @@ public class OptimizationService {
                     minutes(after.durationSeconds())));
         }
 
-        reasons.add("Total journey time is driving time plus the delivery duration at every stop. "
-                + "The delivery time at one stop is added before the arrival at the next stop.");
-        reasons.add(String.format(
-                "Priority rule: each time a lower-priority stop is placed before a higher-priority stop, "
-                        + "its score increases by %s for each priority level (High to Low is two levels). "
-                        + "The optimizer picks the lowest score: driving time plus this priority penalty. "
-                        + "High priority carries more weight, but it does not guarantee a fixed visit order "
-                        + "when the extra driving is large.",
-                minutes(RouteOptimizer.PRIORITY_PENALTY_SECONDS)));
+        if (vehicle.motorised()) {
+            reasons.add("Balanced objective: a normalized weighted sum of road distance (35%), driving time "
+                    + "(35%), estimated fuel use (15%) and estimated fuel cost (15%). Each measure is divided "
+                    + "by the original route's value, so kilometres, minutes, fuel and rupees are comparable.");
+        } else {
+            reasons.add("Balanced objective: 50% normalized road distance and 50% normalized walking time. "
+                    + "Walking has no fuel or cost term.");
+        }
+
+        if (priorityUsed) {
+            reasons.add(String.format(
+                    "Priority rule: each time a lower-priority stop is placed before a higher-priority stop, "
+                            + "its score increases by %s for each priority level (High to Low is two levels), "
+                            + "converted to the same normalized scale. The optimizer compares this with real "
+                            + "distance, time, fuel and cost, so a high-priority stop is not forced first at any cost.",
+                    minutes(RouteOptimizer.PRIORITY_PENALTY_SECONDS)));
+        } else {
+            reasons.add("No high or low priority was selected, so the balanced objective alone decided the order.");
+        }
+
+        if (tradeoff != null) reasons.add(tradeoff);
+
         reasons.add("Method: " + solved.method() + ".");
         reasons.add("Travel mode: " + mode.label() + " — " + mode.profileLabel() + ".");
 
         if (changed && after.drivingSeconds() > before.drivingSeconds() + 1) {
-            reasons.add(String.format(
-                    "The chosen order uses %s more driving time to move higher-priority stops earlier.",
-                    minutes(after.drivingSeconds() - before.drivingSeconds())));
+            reasons.add(priorityUsed
+                    ? String.format(Locale.ROOT,
+                            "The chosen order uses %s more driving time than your original order to visit "
+                                    + "higher-priority stops earlier.",
+                            minutes(after.drivingSeconds() - before.drivingSeconds()))
+                    : String.format(Locale.ROOT,
+                            "The chosen order uses %s more driving time than your original order, accepted "
+                                    + "because it reduces the weighted distance, fuel and cost measures.",
+                            minutes(after.drivingSeconds() - before.drivingSeconds())));
+        }
+        if (changed && after.distanceMeters() > before.distanceMeters() + 1) {
+            reasons.add(priorityUsed
+                    ? String.format(Locale.ROOT,
+                            "The chosen order uses %.1f km more road distance than your original order to visit "
+                                    + "higher-priority stops earlier.",
+                            (after.distanceMeters() - before.distanceMeters()) / 1000)
+                    : String.format(Locale.ROOT,
+                            "The chosen order uses %.1f km more road distance than your original order, accepted "
+                                    + "because it saves more weighted time and fuel cost.",
+                            (after.distanceMeters() - before.distanceMeters()) / 1000));
         }
 
         if (vehicle.motorised()) {
-            reasons.add(String.format(
+            reasons.add(String.format(Locale.ROOT,
                     "Estimated %s use: %.2f %s for the optimized order (%.2f %s before), at %s %s. "
                             + "This is an estimate, not measured consumption.",
                     vehicle.fuel().label().toLowerCase(Locale.ROOT),
@@ -262,7 +356,7 @@ public class OptimizationService {
                     before.fuelUnit(),
                     vehicle.efficiency(),
                     vehicle.fuel().efficiencyUnit()));
-            reasons.add(String.format(
+            reasons.add(String.format(Locale.ROOT,
                     "Estimated cost: %s %.2f for the optimized order (%s %.2f before).",
                     vehicle.currency(),
                     after.energyCost(),
@@ -282,10 +376,11 @@ public class OptimizationService {
     }
 
     private static int rank(String priority) {
-        if (priority == null) return RouteOptimizer.MEDIUM;
+        if (priority == null || priority.isBlank()) return RouteOptimizer.MEDIUM;
         return switch (priority.trim().toLowerCase(Locale.ROOT)) {
             case "high", "urgent" -> RouteOptimizer.HIGH;
             case "low" -> RouteOptimizer.LOW;
+            case "medium" -> RouteOptimizer.MEDIUM;
             default -> RouteOptimizer.MEDIUM;
         };
     }

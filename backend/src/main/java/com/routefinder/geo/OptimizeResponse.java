@@ -28,7 +28,9 @@ public record OptimizeResponse(
         boolean changed,
         List<StopTiming> itinerary,
         List<String> reasons,
-        String note) {
+        String note,
+        boolean priorityUsed,
+        String tradeoff) {
 
     /** durationSeconds is total journey time: driving plus every delivery duration. */
     public record Metrics(

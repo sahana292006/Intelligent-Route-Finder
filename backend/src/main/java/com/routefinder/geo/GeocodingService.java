@@ -215,11 +215,12 @@ public class GeocodingService {
     /**
      * Names the place at a coordinate, used by "Use My Current Location".
      *
-     * <p>The lookup asks for locality-level detail (zoom 15). A building or road
-     * level lookup (zoom 18) returns the nearest road and its OSM suburb, which in
-     * Davanagere can name "K.T. Jambanna Nagara" for places that are really in
-     * Vinoba Nagar or another nearby area. The label is built from the structured
-     * address fields (locality, area, city, state), never from a guessed street.
+     * <p>The lookup asks for road-level detail (zoom 16). A locality-level lookup
+     * (zoom 15) returns the nearest OSM place point, whose bounding box can cover
+     * several square kilometres and name a small layout such as "Anjaneya Layout"
+     * for a point that is really in the wider suburb. At zoom 16 Nominatim matches
+     * the actual road and its real suburb, so the label is built from the suburb,
+     * city and state in the structured address, never from a guessed street.
      *
      * <p>The returned coordinates are always the caller's own device coordinates,
      * not the nearby OSM object's position, so the route starts exactly where the
@@ -227,7 +228,7 @@ public class GeocodingService {
      */
     public PlaceResult reverse(double lat, double lon) {
         String url = properties.getGeocodeUrl()
-                + "/reverse?format=jsonv2&zoom=15&addressdetails=1&accept-language=en"
+                + "/reverse?format=jsonv2&zoom=16&addressdetails=1&accept-language=en"
                 + "&lat=" + lat + "&lon=" + lon;
 
         JsonNode root = osmClient.getJson(url, "address lookup", Map.of("Accept-Language", "en"));
@@ -257,9 +258,11 @@ public class GeocodingService {
         if (address.isObject()) {
             List<String> parts = new ArrayList<>();
             Set<String> seen = new LinkedHashSet<>();
+            // The suburb is the wider administrative area and is more reliable
+            // than a small locality point with a very large OSM bounding box.
             for (String field : List.of(
-                    "neighbourhood", "quarter", "locality", "hamlet", "village", "town",
-                    "suburb", "city", "state_district", "state")) {
+                    "neighbourhood", "quarter", "suburb", "hamlet", "village", "town",
+                    "locality", "city", "state_district", "state")) {
                 String value = text(address, field).trim();
                 if (!value.isEmpty() && seen.add(compact(value))) {
                     parts.add(value);

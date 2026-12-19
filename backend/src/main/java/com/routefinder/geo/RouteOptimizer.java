@@ -7,27 +7,34 @@ import java.util.List;
 /**
  * Stop-order optimiser working on a road-network cost matrix produced by the
  * routing engine (OSRM's table service). Nothing here invents distances: every
- * candidate order is scored with real driving distance and driving time.
+ * candidate order is scored with real road distance and real road duration.
  *
- * <p>For up to {@link #EXACT_LIMIT} destinations every possible order is compared
- * exactly with Held–Karp dynamic programming, so the result really is the best
- * order for those stops. Beyond that a nearest-neighbour route improved by 2-opt
- * is used — a heuristic that usually gets close but can miss the true best order.
+ * <p><strong>Balanced objective.</strong> Every order is scored with a
+ * dimensionless weighted sum of four measures:
+ * <ul>
+ *   <li>road distance, divided by the original route's road distance (35%),</li>
+ *   <li>driving time, divided by the original route's driving time (35%),</li>
+ *   <li>estimated fuel use, divided by the original route's fuel use (15%),</li>
+ *   <li>estimated fuel cost, divided by the original route's cost (15%).</li>
+ * </ul>
+ * Fuel use and cost are proportional to road distance for a fixed vehicle, so
+ * their ratios equal the distance ratio. They are still included as separate
+ * terms. For walking, where there is no fuel, distance and driving time each
+ * carry 50%. Dividing by the original route makes the measures comparable: the
+ * original order always has a physical score of 1.0.
  *
- * <p>Selection rules, in this order:
- * <ol>
- *   <li>The estimated total journey time is the driving time plus the delivery
- *       duration at every stop. The time spent at a stop is added before the
- *       arrival at the next stop.</li>
- *   <li>Priority rule: every time a lower-priority stop is placed before a
- *       higher-priority stop, the order's score increases by
- *       {@link #PRIORITY_PENALTY_SECONDS} for each priority level between them
- *       (High is two levels above Low, so that pair adds 10 minutes).</li>
- *   <li>The optimizer chooses the order with the lowest score: driving time plus
- *       the priority penalty. Priority therefore carries greater weight, but it
- *       does not guarantee a fixed order if the extra driving is large. Near-equal
- *       scores are decided by distance, then by the number of inversions.</li>
- * </ol>
+ * <p><strong>Priority.</strong> A lower-priority stop placed before a
+ * higher-priority stop adds a penalty to the score. Each priority level adds
+ * {@link #PRIORITY_PENALTY_SECONDS} of driving time, converted to the same
+ * normalized scale and weighted by {@link #PRIORITY_WEIGHT}. The optimizer
+ * compares this penalty with the real extra distance, time, fuel and cost, so a
+ * high-priority stop is moved earlier only when the benefit is worth the
+ * detour. A high-priority stop is never forced first at any cost.
+ *
+ * <p>For up to {@link #EXACT_LIMIT} destinations Held–Karp dynamic programming
+ * compares every possible order exactly under this objective. Beyond that, a
+ * nearest-neighbour route improved by 2-opt is used. The original order is also
+ * always a candidate, so a worse route is never recommended in place of it.
  */
 final class RouteOptimizer {
 
@@ -36,7 +43,20 @@ final class RouteOptimizer {
     static final int MEDIUM = 1;
     static final int LOW = 2;
 
-    /** Score added for one lower-priority stop placed before a higher-priority one, per level. */
+    /** Balanced objective weights for motor vehicles (sum = 1.0). */
+    static final double W_DISTANCE = 0.35;
+    static final double W_TIME = 0.35;
+    static final double W_FUEL = 0.15;
+    static final double W_COST = 0.15;
+
+    /** Balanced objective weights for walking (sum = 1.0). */
+    static final double W_DISTANCE_WALK = 0.50;
+    static final double W_TIME_WALK = 0.50;
+
+    /** Weight of the priority penalty on the normalized balanced scale. */
+    static final double PRIORITY_WEIGHT = 0.35;
+
+    /** Priority penalty per level per inversion, measured as driving seconds. */
     static final double PRIORITY_PENALTY_SECONDS = 300;
 
     /** Exact search is cheap below this size (10! is 3.6M, the DP is far smaller). */
@@ -51,10 +71,65 @@ final class RouteOptimizer {
             double distanceMeters,
             double priorityPenaltySeconds,
             int priorityInversions,
-            boolean exact) {
+            boolean exact,
+            double physicalScore,
+            double priorityScore) {
 
-        double scoreSeconds() {
-            return drivingSeconds + priorityPenaltySeconds;
+        double score() {
+            return physicalScore + priorityScore;
+        }
+    }
+
+    /** Normalisation values from the original route order (1, 2, ... n). */
+    private static final class Baseline {
+        final double distance;
+        final double seconds;
+        final boolean motorised;
+        final double distanceWeight;
+        final double timeWeight;
+        final double fuelWeight;
+        final double costWeight;
+
+        Baseline(double[][] duration, double[][] distanceMatrix, boolean motorised) {
+            double metres = 0;
+            double secondsSum = 0;
+            int previous = 0;
+            for (int node = 1; node < duration.length; node += 1) {
+                secondsSum += duration[previous][node];
+                metres += distanceMatrix[previous][node];
+                previous = node;
+            }
+            this.distance = metres;
+            this.seconds = secondsSum;
+            this.motorised = motorised;
+            if (motorised) {
+                this.distanceWeight = W_DISTANCE;
+                this.timeWeight = W_TIME;
+                this.fuelWeight = W_FUEL;
+                this.costWeight = W_COST;
+            } else {
+                this.distanceWeight = W_DISTANCE_WALK;
+                this.timeWeight = W_TIME_WALK;
+                this.fuelWeight = 0;
+                this.costWeight = 0;
+            }
+        }
+
+        /** Normalized balanced contribution of one leg. */
+        double legScore(int fromIndex, int toIndex, double[][] duration, double[][] distanceMatrix) {
+            // Fuel and cost are proportional to road distance for the same vehicle.
+            double metresRatio = distance > 1e-9 ? distanceMatrix[fromIndex][toIndex] / distance : 0;
+            double secondsRatio = seconds > 1e-9 ? duration[fromIndex][toIndex] / seconds : 0;
+            return distanceWeight * metresRatio
+                    + timeWeight * secondsRatio
+                    + fuelWeight * metresRatio
+                    + costWeight * metresRatio;
+        }
+
+        /** Priority penalty in normalized score units. */
+        double priorityScore(double rawPenaltySeconds) {
+            if (rawPenaltySeconds <= 0 || seconds <= 1e-9) return 0;
+            return PRIORITY_WEIGHT * (rawPenaltySeconds / seconds);
         }
     }
 
@@ -67,41 +142,64 @@ final class RouteOptimizer {
      * @param distance        (n+1)×(n+1) driving metres, same indexing
      * @param priority        per destination, a {@link #HIGH}/{@link #MEDIUM}/{@link #LOW} rank
      * @param deliverySeconds per destination, time spent delivering at that stop
+     * @param motorised       true when the travel mode uses fuel
      */
     static Result solve(
             double[][] duration,
             double[][] distance,
             int[] priority,
-            double[] deliverySeconds) {
+            double[] deliverySeconds,
+            boolean motorised) {
         int destinationCount = priority.length;
         if (destinationCount <= 1) {
             int[] single = new int[destinationCount];
             for (int i = 0; i < destinationCount; i += 1) single[i] = i + 1;
-            return evaluate(
-                    single, "no alternative order", duration, distance, priority, deliverySeconds, true);
+            return evaluate(single, duration, distance, priority, deliverySeconds,
+                    new Baseline(duration, distance, motorised), true);
         }
 
+        Baseline baseline = new Baseline(duration, distance, motorised);
+        int[] original = new int[destinationCount];
+        for (int index = 0; index < destinationCount; index += 1) original[index] = index + 1;
+
         List<int[]> candidates = new ArrayList<>();
-        int[] nearest = nearestNeighbour(duration, null);
+        // The user's own order is always considered, so a worse route is never chosen.
+        candidates.add(original);
+        candidates.add(twoOpt(original, duration, distance, priority, baseline));
+
+        int[] nearest = nearestNeighbour(duration, distance, priority, baseline, false);
         candidates.add(nearest);
-        candidates.add(twoOpt(nearest, duration, priority));
+        candidates.add(twoOpt(nearest, duration, distance, priority, baseline));
+
+        boolean hasPriority = hasNonDefaultPriority(priority);
+        if (hasPriority) {
+            int[] priorityAware = nearestNeighbour(duration, distance, priority, baseline, true);
+            candidates.add(priorityAware);
+            candidates.add(twoOpt(priorityAware, duration, distance, priority, baseline));
+        }
 
         boolean exact = destinationCount <= EXACT_LIMIT;
-        if (exact) candidates.add(exactOrder(duration, priority));
-
-        if (hasNonDefaultPriority(priority)) {
-            int[] priorityFirst = nearestNeighbour(duration, priority);
-            candidates.add(priorityFirst);
-            candidates.add(twoOpt(priorityFirst, duration, priority));
+        if (exact) {
+            candidates.add(exactOrder(duration, distance, priority, baseline));
         }
 
         Result best = null;
+        Result originalResult = null;
         for (int[] order : candidates) {
-            Result candidate = evaluate(order, "", duration, distance, priority, deliverySeconds, exact);
+            Result candidate = evaluate(order, duration, distance, priority, deliverySeconds, baseline, exact);
+            if (Arrays.equals(order, original)) originalResult = candidate;
             if (best == null || better(candidate, best)) best = candidate;
         }
 
-        assert best != null;
+        assert best != null && originalResult != null;
+
+        // Without active priority the balanced score is purely physical, so the
+        // original order can never be beaten by a route that is worse in all
+        // measures. Keep an explicit guard for numerical edge cases.
+        if (!hasPriority && best.physicalScore() > originalResult.physicalScore() + 1e-9) {
+            best = originalResult;
+        }
+
         return new Result(
                 best.order(),
                 describeMethod(destinationCount, exact),
@@ -111,7 +209,9 @@ final class RouteOptimizer {
                 best.distanceMeters(),
                 best.priorityPenaltySeconds(),
                 best.priorityInversions(),
-                exact);
+                exact,
+                best.physicalScore(),
+                best.priorityScore());
     }
 
     static String describeMethod(int destinationCount, boolean exact) {
@@ -125,33 +225,33 @@ final class RouteOptimizer {
 
     private static Result evaluate(
             int[] order,
-            String method,
             double[][] duration,
             double[][] distance,
             int[] priority,
             double[] deliverySeconds,
+            Baseline baseline,
             boolean exact) {
         double driving = 0;
         double metres = 0;
         double elapsed = 0;
-        double penalty = 0;
+        double rawPenalty = 0;
+        double physical = 0;
         int inversions = 0;
         int previous = 0;
 
         for (int position = 0; position < order.length; position += 1) {
             int node = order[position];
-            double leg = duration[previous][node];
-            driving += leg;
-            elapsed += leg;
+            driving += duration[previous][node];
+            elapsed += duration[previous][node];
             metres += distance[previous][node];
+            physical += baseline.legScore(previous, node, duration, distance);
             previous = node;
 
             for (int earlier = 0; earlier < position; earlier += 1) {
-                int earlierRank = priority[order[earlier] - 1];
-                int rank = priority[node - 1];
-                if (earlierRank > rank) {
+                int gap = priority[order[earlier] - 1] - priority[node - 1];
+                if (gap > 0) {
                     inversions += 1;
-                    penalty += (earlierRank - rank) * PRIORITY_PENALTY_SECONDS;
+                    rawPenalty += gap * PRIORITY_PENALTY_SECONDS;
                 }
             }
 
@@ -162,19 +262,30 @@ final class RouteOptimizer {
         double delivery = 0;
         for (double seconds : deliverySeconds) delivery += seconds;
 
-        return new Result(order, method, driving, delivery, elapsed, metres, penalty, inversions, exact);
+        return new Result(
+                order,
+                "",
+                driving,
+                delivery,
+                elapsed,
+                metres,
+                rawPenalty,
+                inversions,
+                exact,
+                physical,
+                baseline.priorityScore(rawPenalty));
     }
 
-    /** Lowest score (driving time plus priority penalty), then distance, then inversions. */
+    /** Lowest balanced score; ties prefer lower distance, fewer inversions, then less time. */
     private static boolean better(Result candidate, Result incumbent) {
-        double candidateScore = candidate.scoreSeconds();
-        double incumbentScore = incumbent.scoreSeconds();
-        if (candidateScore < incumbentScore - 1e-6) return true;
-        if (candidateScore > incumbentScore + 1e-6) return false;
+        if (candidate.score() < incumbent.score() - 1e-9) return true;
+        if (candidate.score() > incumbent.score() + 1e-9) return false;
 
         if (candidate.priorityInversions() != incumbent.priorityInversions()) {
             return candidate.priorityInversions() < incumbent.priorityInversions();
         }
+        if (candidate.physicalScore() < incumbent.physicalScore() - 1e-9) return true;
+        if (candidate.physicalScore() > incumbent.physicalScore() + 1e-9) return false;
         if (candidate.distanceMeters() < incumbent.distanceMeters() - 1) return true;
         if (candidate.distanceMeters() > incumbent.distanceMeters() + 1) return false;
         return candidate.drivingSeconds() < incumbent.drivingSeconds();
@@ -183,30 +294,39 @@ final class RouteOptimizer {
     /* ---------------- candidate orders ---------------- */
 
     /**
-     * Greedy nearest neighbour. When priorities are supplied, higher-priority
-     * stops are taken first and distance only decides within the same priority.
+     * Greedy nearest neighbour using the balanced leg cost. When
+     * {@code usePriority} is true, the priority penalty of adding each candidate
+     * is included in the choice, so high priority is weighed against detour cost.
      */
-    static int[] nearestNeighbour(double[][] duration, int[] priority) {
+    static int[] nearestNeighbour(
+            double[][] duration,
+            double[][] distanceMatrix,
+            int[] priority,
+            Baseline baseline,
+            boolean usePriority) {
         int count = duration.length - 1;
         boolean[] used = new boolean[count];
         int[] order = new int[count];
         int previous = 0;
+        int visitedMask = 0;
 
         for (int position = 0; position < count; position += 1) {
             int best = -1;
+            double bestCost = Double.POSITIVE_INFINITY;
             for (int candidate = 0; candidate < count; candidate += 1) {
                 if (used[candidate]) continue;
-                if (best < 0) {
+                double cost = baseline.legScore(previous, candidate + 1, duration, distanceMatrix);
+                if (usePriority) {
+                    cost += addedPenaltyScore(visitedMask, candidate, priority, baseline);
+                }
+                if (cost < bestCost - 1e-12) {
+                    bestCost = cost;
                     best = candidate;
-                    continue;
                 }
-                if (priority != null && priority[candidate] != priority[best]) {
-                    if (priority[candidate] < priority[best]) best = candidate;
-                    continue;
-                }
-                if (duration[previous][candidate + 1] < duration[previous][best + 1]) best = candidate;
             }
+            if (best < 0) break;
             used[best] = true;
+            visitedMask |= (1 << best);
             order[position] = best + 1;
             previous = best + 1;
         }
@@ -214,11 +334,15 @@ final class RouteOptimizer {
     }
 
     /**
-     * Optimal order by Held–Karp dynamic programming for the score used by this
-     * optimizer: driving time plus the priority penalty. Service durations are
-     * the same for every order, so they are added to the total afterwards.
+     * Optimal order by Held–Karp dynamic programming for the balanced objective
+     * plus the priority penalty. Delivery durations are the same in every order,
+     * so they do not change the chosen order; they are added to total time later.
      */
-    static int[] exactOrder(double[][] duration, int[] priority) {
+    static int[] exactOrder(
+            double[][] duration,
+            double[][] distanceMatrix,
+            int[] priority,
+            Baseline baseline) {
         int count = duration.length - 1;
         if (count == 0) return new int[0];
 
@@ -227,7 +351,7 @@ final class RouteOptimizer {
         int[][] parent = new int[states][count];
         for (double[] row : best) Arrays.fill(row, Double.POSITIVE_INFINITY);
         for (int node = 0; node < count; node += 1) {
-            best[1 << node][node] = duration[0][node + 1];
+            best[1 << node][node] = baseline.legScore(0, node + 1, duration, distanceMatrix);
             parent[1 << node][node] = -1;
         }
 
@@ -239,9 +363,9 @@ final class RouteOptimizer {
                     if ((mask & (1 << next)) != 0) continue;
                     int nextMask = mask | (1 << next);
                     double nextCost = cost
-                            + duration[last + 1][next + 1]
-                            + addedPenalty(mask, next, priority);
-                    if (nextCost < best[nextMask][next]) {
+                            + baseline.legScore(last + 1, next + 1, duration, distanceMatrix)
+                            + addedPenaltyScore(mask, next, priority, baseline);
+                    if (nextCost < best[nextMask][next] - 1e-12) {
                         best[nextMask][next] = nextCost;
                         parent[nextMask][next] = last;
                     }
@@ -252,7 +376,7 @@ final class RouteOptimizer {
         int full = states - 1;
         int last = 0;
         for (int node = 1; node < count; node += 1) {
-            if (best[full][node] < best[full][last]) last = node;
+            if (best[full][node] < best[full][last] - 1e-12) last = node;
         }
 
         int[] order = new int[count];
@@ -267,21 +391,26 @@ final class RouteOptimizer {
         return order;
     }
 
-    /** Priority penalty caused by appending {@code next} after the stops in {@code mask}. */
-    private static double addedPenalty(int mask, int next, int[] priority) {
-        double penalty = 0;
+    /** Normalized priority penalty for placing {@code next} after the stops in {@code mask}. */
+    private static double addedPenaltyScore(int mask, int next, int[] priority, Baseline baseline) {
+        double raw = 0;
         for (int earlier = 0; earlier < priority.length; earlier += 1) {
             if ((mask & (1 << earlier)) == 0) continue;
             int gap = priority[earlier] - priority[next];
-            if (gap > 0) penalty += gap * PRIORITY_PENALTY_SECONDS;
+            if (gap > 0) raw += gap * PRIORITY_PENALTY_SECONDS;
         }
-        return penalty;
+        return baseline.priorityScore(raw);
     }
 
     /** Reverses every segment of the route and keeps any reversal that lowers its score. */
-    static int[] twoOpt(int[] initial, double[][] duration, int[] priority) {
+    static int[] twoOpt(
+            int[] initial,
+            double[][] duration,
+            double[][] distanceMatrix,
+            int[] priority,
+            Baseline baseline) {
         int[] best = initial.clone();
-        double bestCost = orderScore(best, duration, priority);
+        double bestCost = orderScore(best, duration, distanceMatrix, priority, baseline);
         boolean improved = true;
         int guard = 0;
 
@@ -292,8 +421,8 @@ final class RouteOptimizer {
                 for (int to = from + 1; to < best.length; to += 1) {
                     int[] candidate = best.clone();
                     reverse(candidate, from, to);
-                    double cost = orderScore(candidate, duration, priority);
-                    if (cost < bestCost - 1e-9) {
+                    double cost = orderScore(candidate, duration, distanceMatrix, priority, baseline);
+                    if (cost < bestCost - 1e-12) {
                         best = candidate;
                         bestCost = cost;
                         improved = true;
@@ -314,24 +443,29 @@ final class RouteOptimizer {
         }
     }
 
-    /** Driving time plus the priority penalty for the whole order. */
-    private static double orderScore(int[] order, double[][] duration, int[] priority) {
-        double seconds = 0;
-        double penalty = 0;
+    /** Balanced physical score plus the priority penalty for the whole order. */
+    private static double orderScore(
+            int[] order,
+            double[][] duration,
+            double[][] distanceMatrix,
+            int[] priority,
+            Baseline baseline) {
+        double physical = 0;
+        double rawPenalty = 0;
         int previous = 0;
         for (int position = 0; position < order.length; position += 1) {
             int node = order[position];
-            seconds += duration[previous][node];
+            physical += baseline.legScore(previous, node, duration, distanceMatrix);
             for (int earlier = 0; earlier < position; earlier += 1) {
                 int gap = priority[order[earlier] - 1] - priority[node - 1];
-                if (gap > 0) penalty += gap * PRIORITY_PENALTY_SECONDS;
+                if (gap > 0) rawPenalty += gap * PRIORITY_PENALTY_SECONDS;
             }
             previous = node;
         }
-        return seconds + penalty;
+        return physical + baseline.priorityScore(rawPenalty);
     }
 
-    private static boolean hasNonDefaultPriority(int[] priority) {
+    static boolean hasNonDefaultPriority(int[] priority) {
         for (int rank : priority) {
             if (rank != MEDIUM) return true;
         }
