@@ -24,18 +24,24 @@ public class GeoController {
     private final OptimizationService optimizationService;
     private final JourneyService journeyService;
     private final ProfileHealth profileHealth;
+    private final ConditionsService conditionsService;
+    private final TomTomTrafficService tomTomTrafficService;
 
     public GeoController(
             GeocodingService geocodingService,
             RoutingService routingService,
             OptimizationService optimizationService,
             JourneyService journeyService,
-            ProfileHealth profileHealth) {
+            ProfileHealth profileHealth,
+            ConditionsService conditionsService,
+            TomTomTrafficService tomTomTrafficService) {
         this.geocodingService = geocodingService;
         this.routingService = routingService;
         this.optimizationService = optimizationService;
         this.journeyService = journeyService;
         this.profileHealth = profileHealth;
+        this.conditionsService = conditionsService;
+        this.tomTomTrafficService = tomTomTrafficService;
     }
 
     @GetMapping("/search")
@@ -102,5 +108,23 @@ public class GeoController {
     @PostMapping("/journey/replan")
     public JourneyResponse replan(@RequestBody JourneyRequest request) {
         return journeyService.replan(request);
+    }
+
+    /**
+     * Applies a simulated (or optional live) road condition, recalculates the
+     * road route and, when asked, re-optimizes the remaining stop order.
+     */
+    @PostMapping("/conditions/apply")
+    public ConditionsResponse applyConditions(@RequestBody ConditionsRequest request) {
+        return conditionsService.apply(request);
+    }
+
+    /**
+     * Optional TomTom live traffic check. Without a server-side free API key it
+     * returns configured=false and makes no request.
+     */
+    @PostMapping("/traffic/live")
+    public LiveTrafficResponse liveTraffic(@RequestBody LiveTrafficRequest request) {
+        return tomTomTrafficService.check(request == null ? null : request.geometry());
     }
 }

@@ -46,3 +46,12 @@ app:
     # and anything outside it is reported as unsupported instead of being used.
     area-name: ${GEO_AREA_NAME:Davanagere, Karnataka}
     area-viewbox: ${GEO_AREA_VIEWBOX:75.7800,14.5800,76.1200,14.3000}
+  traffic:
+    # Optional TomTom live traffic. The free tier needs no credit card and has
+    # monthly limits, so no request is made when this key is empty. Never put a
+    # real key in Git; set TOMTOM_API_KEY in the server environment instead.
+    tomtom-api-key: ${TOMTOM_API_KEY:}
+    tomtom-flow-url: ${TOMTOM_FLOW_URL:https://api.tomtom.com/traffic/services/4/flowSegmentData/absolute/10/json}
+    timeout-ms: 6000
+    cache-seconds: ${TOMTOM_CACHE_SECONDS:120}
+    max-samples: ${TOMTOM_MAX_SAMPLES:6}
