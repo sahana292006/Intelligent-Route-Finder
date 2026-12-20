@@ -4,10 +4,11 @@ export function profileRequest(token) {
   return apiRequest('/profile', { token })
 }
 
-export function updateProfileRequest(token, { fullName, phone }) {
+/** Name, phone and the optional saved vehicle preference. */
+export function updateProfileRequest(token, body) {
   return apiRequest('/profile', {
     method: 'PUT',
     token,
-    body: { fullName, phone },
+    body,
   })
 }

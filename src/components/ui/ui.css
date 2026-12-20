@@ -17,8 +17,8 @@
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.012em;
-  color: var(--ivory);
-  opacity: 0.88;
+  color: #6b3a0c;
+  opacity: 0.9;
 }
 
 .field__control {
@@ -31,10 +31,11 @@
   padding: 10px 12px;
   font-size: 14px;
   line-height: 1.45;
-  color: var(--ivory);
-  background: #1b1815;
-  border: 1px solid rgba(244, 238, 225, 0.16);
+  color: #4a2e0e;
+  background: #fffdf8;
+  border: 1px solid rgba(210, 130, 40, 0.34);
   border-radius: var(--radius-sm);
+  box-shadow: inset 0 1px 2px rgba(150, 85, 15, 0.05);
   transition:
     border-color var(--transition),
     box-shadow var(--transition),
@@ -42,17 +43,19 @@
 }
 
 .field__input::placeholder {
-  color: rgba(167, 156, 139, 0.55);
+  color: rgba(160, 120, 78, 0.56);
 }
 
 .field__input:hover {
-  border-color: rgba(244, 238, 225, 0.28);
+  border-color: rgba(242, 140, 24, 0.58);
+  background: #fffefb;
 }
 
 .field__input:focus {
   outline: none;
-  border-color: var(--orange-bright);
-  box-shadow: 0 0 0 3px rgba(169, 85, 31, 0.22);
+  border-color: var(--rich-orange);
+  background: #fffefb;
+  box-shadow: 0 0 0 4px rgba(245, 184, 46, 0.28);
 }
 
 .field__input--password {
@@ -83,12 +86,12 @@
 }
 
 .field--error .field__input {
-  border-color: rgba(207, 123, 92, 0.75);
+  border-color: rgba(168, 58, 29, 0.75);
 }
 
 .field--error .field__input:focus {
   border-color: var(--danger);
-  box-shadow: 0 0 0 3px rgba(207, 123, 92, 0.16);
+  box-shadow: 0 0 0 3px rgba(168, 58, 29, 0.16);
 }
 
 .field__toggle {
@@ -112,14 +115,14 @@
 }
 
 .field__toggle:hover {
-  color: var(--ivory);
-  background: rgba(244, 238, 225, 0.06);
+  color: #4a2e0e;
+  background: rgba(255, 241, 184, 0.24);
 }
 
 .field__hint {
   font-size: 11.5px;
   line-height: 1.45;
-  color: rgba(167, 156, 139, 0.85);
+  color: #8a6440;
 }
 
 .field__error {
@@ -163,8 +166,8 @@
   height: 16px;
   margin-top: 1px;
   color: transparent;
-  background: #1b1815;
-  border: 1px solid rgba(244, 238, 225, 0.22);
+  background: #fffdf8;
+  border: 1px solid rgba(210, 130, 40, 0.4);
   border-radius: 4px;
   transition:
     background var(--transition),
@@ -193,13 +196,13 @@
 }
 
 .check--error .check__box {
-  border-color: rgba(207, 123, 92, 0.8);
+  border-color: rgba(168, 58, 29, 0.8);
 }
 
 .check__text a {
-  color: var(--ivory);
+  color: #a64e0a;
   text-decoration: underline;
-  text-decoration-color: rgba(244, 238, 225, 0.35);
+  text-decoration-color: rgba(255, 241, 184, 0.35);
   text-underline-offset: 2px;
 }
 
@@ -235,15 +238,18 @@
 }
 
 .btn--primary {
-  color: var(--ivory);
-  background: var(--orange);
+  color: #fffaf0;
+  background: linear-gradient(135deg, #ffa63a 0%, #f28c18 55%, #e97b10 100%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.12),
-    0 12px 22px -16px rgba(169, 85, 31, 0.95);
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    0 14px 24px -16px rgba(232, 117, 22, 0.95);
 }
 
 .btn--primary:hover:not(:disabled) {
-  background: #b65e25;
+  background: linear-gradient(135deg, #ffb04d 0%, #f79a28 55%, #ef8613 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    0 18px 28px -16px rgba(232, 117, 22, 1);
 }
 
 .btn--primary:active:not(:disabled) {
@@ -258,7 +264,7 @@
 .btn__spinner {
   width: 13px;
   height: 13px;
-  border: 2px solid rgba(244, 238, 225, 0.35);
+  border: 2px solid rgba(255, 241, 184, 0.35);
   border-top-color: var(--ivory);
   border-radius: 50%;
   animation: btn-spin 700ms linear infinite;
@@ -289,21 +295,21 @@
 }
 
 .alert--error {
-  color: #f0c6b4;
-  background: rgba(207, 123, 92, 0.1);
-  border-color: rgba(207, 123, 92, 0.34);
+  color: #8c2c0c;
+  background: #fff0e6;
+  border-color: rgba(156, 58, 23, 0.32);
 }
 
 .alert--success {
-  color: #d3ddc8;
-  background: rgba(141, 163, 126, 0.12);
-  border-color: rgba(141, 163, 126, 0.38);
+  color: #3d5c25;
+  background: #f1f7e6;
+  border-color: rgba(92, 124, 60, 0.34);
 }
 
 .alert--info {
-  color: #ecdfcf;
-  background: rgba(169, 85, 31, 0.1);
-  border-color: rgba(169, 85, 31, 0.3);
+  color: #7a4a10;
+  background: #fff5dc;
+  border-color: rgba(232, 117, 22, 0.32);
 }
 
 /* ---------------- Page loader ---------------- */

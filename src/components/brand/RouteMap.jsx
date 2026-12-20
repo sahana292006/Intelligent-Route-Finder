@@ -165,13 +165,13 @@ export default function RouteMap() {
         <defs>
           <linearGradient id="irf-map-paper" x1="0" y1="0" x2="720" y2="420" gradientUnits="userSpaceOnUse">
             <stop stopColor="#FFFDF8" />
-            <stop offset="0.55" stopColor="#FFF7E8" />
+            <stop offset="0.55" stopColor="#fffdf6" />
             <stop offset="1" stopColor="#FFEFD8" />
           </linearGradient>
 
           <linearGradient id="irf-route-line" x1="104" y1="366" x2="452" y2="166" gradientUnits="userSpaceOnUse">
-            <stop stopColor="#2F6BEF" />
-            <stop offset="1" stopColor="#4E8DFF" />
+            <stop stopColor="#E87516" />
+            <stop offset="1" stopColor="#F5B82E" />
           </linearGradient>
 
           <linearGradient id="irf-van-body" x1="-17" y1="-9" x2="17" y2="9" gradientUnits="userSpaceOnUse">
@@ -180,7 +180,7 @@ export default function RouteMap() {
           </linearGradient>
 
           <pattern id="irf-map-grid" width="36" height="36" patternUnits="userSpaceOnUse">
-            <path d="M36 0H0v36" stroke="#5B4BC4" strokeOpacity="0.05" strokeWidth="1" />
+            <path d="M36 0H0v36" stroke="#E87516" strokeOpacity="0.05" strokeWidth="1" />
           </pattern>
 
           <filter id="irf-map-glow" x="-40%" y="-40%" width="180%" height="180%">
@@ -205,9 +205,9 @@ export default function RouteMap() {
               width={block.w}
               height={block.h}
               rx={3}
-              fill={block.tone === 'park' ? '#7C6BE0' : block.tone === 'gold' ? '#FFC247' : '#5B4BC4'}
-              fillOpacity={block.tone === 'park' ? 0.2 : block.tone === 'gold' ? 0.26 : 0.075}
-              stroke={block.tone === 'gold' ? '#E99A16' : '#5B4BC4'}
+              fill={block.tone === 'park' ? '#F5B82E' : block.tone === 'gold' ? '#FFC247' : '#E87516'}
+              fillOpacity={block.tone === 'park' ? 0.22 : block.tone === 'gold' ? 0.26 : 0.075}
+              stroke={block.tone === 'gold' ? '#E99A16' : '#E87516'}
               strokeOpacity={block.tone === 'block' ? 0.11 : 0.18}
               strokeWidth="1"
             />
@@ -237,7 +237,7 @@ export default function RouteMap() {
           <path
             ref={glowRef}
             d={ROUTE_D}
-            stroke="#3E7BFF"
+            stroke="#E87516"
             strokeOpacity="0.5"
             strokeWidth="11"
             strokeLinecap="round"
@@ -255,7 +255,7 @@ export default function RouteMap() {
 
           <g ref={vanRef} className="route-map__van">
             <g transform="scale(1.18)">
-              <ellipse cx="1.5" cy="3" rx="18" ry="11" fill="#2B1A46" opacity="0.2" filter="url(#irf-van-shadow)" />
+              <ellipse cx="1.5" cy="3" rx="18" ry="11" fill="#4A2E0E" opacity="0.18" filter="url(#irf-van-shadow)" />
               <rect x="-17" y="-9.5" width="34" height="19" rx="5" fill="url(#irf-van-body)" />
               <rect
                 x="-17"

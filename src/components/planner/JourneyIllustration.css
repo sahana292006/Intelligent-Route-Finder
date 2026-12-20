@@ -1,0 +1,28 @@
+/* Delivery artwork panel on the redesigned Plan a Journey page. */
+
+.journey-art {
+  position: relative;
+  overflow: hidden;
+  border-radius: 24px;
+  background: linear-gradient(165deg, #fff8e4 0%, #ffedc2 100%);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.85) inset,
+    0 28px 56px -38px rgba(165, 88, 14, 0.55),
+    0 0 0 1px rgba(245, 184, 46, 0.22);
+}
+
+.journey-art__img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 3 / 4;
+  object-fit: cover;
+}
+
+.journey-art__shade {
+  position: absolute;
+  inset: auto 0 0;
+  height: 26%;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(255, 244, 216, 0), rgba(255, 225, 165, 0.38));
+}

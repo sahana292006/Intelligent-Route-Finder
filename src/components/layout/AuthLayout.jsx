@@ -6,9 +6,9 @@ import './AuthLayout.css'
  * Shared shell for the login and registration pages.
  * One continuous warm field: the route illustration and the form share the same surface.
  */
-export default function AuthLayout({ children }) {
+export default function AuthLayout({ variant, children }) {
   return (
-    <div className="auth">
+    <div className={`auth${variant ? ` auth--${variant}` : ''}`}>
       <div className="auth__inner">
         <header className="auth__top">
           <Logo />

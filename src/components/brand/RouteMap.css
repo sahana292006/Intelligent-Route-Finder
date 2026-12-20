@@ -7,12 +7,12 @@
   min-height: 210px;
   overflow: hidden;
   isolation: isolate;
-  background: linear-gradient(160deg, #fffdf8 0%, #fff6e6 58%, #ffeed4 100%);
-  border: 1px solid rgba(74, 38, 15, 0.14);
+  background: linear-gradient(160deg, #fffdf6 0%, #fff6e6 58%, #ffeed4 100%);
+  border: 1px solid rgba(74, 46, 14, 0.14);
   border-radius: 16px;
   box-shadow:
-    0 32px 58px -36px rgba(58, 29, 10, 0.55),
-    0 0 0 1px rgba(255, 194, 71, 0.16),
+    0 32px 58px -36px rgba(90, 44, 6, 0.55),
+    0 0 0 1px rgba(255, 221, 133, 0.16),
     inset 0 1px 0 rgba(255, 255, 255, 0.9);
 }
 
@@ -30,7 +30,7 @@
   z-index: 1;
   background-image: repeating-linear-gradient(
     -45deg,
-    rgba(74, 38, 15, 0.026) 0 1px,
+    rgba(74, 46, 14, 0.026) 0 1px,
     transparent 1px 3px
   );
   pointer-events: none;
@@ -46,10 +46,10 @@
   width: min(238px, calc(100% - 28px));
   padding: 11px 13px 12px;
   background: rgba(255, 253, 247, 0.96);
-  border: 1px solid rgba(74, 38, 15, 0.12);
+  border: 1px solid rgba(74, 46, 14, 0.12);
   border-radius: 12px;
   box-shadow:
-    0 20px 34px -24px rgba(43, 26, 70, 0.5),
+    0 20px 34px -24px rgba(140, 70, 10, 0.4),
     inset 0 1px 0 rgba(255, 255, 255, 0.95);
   backdrop-filter: blur(6px);
   animation: route-card-in 0.75s cubic-bezier(0.22, 1, 0.36, 1) both;
@@ -68,10 +68,10 @@
   place-items: center;
   width: 21px;
   height: 21px;
-  color: #fffdf8;
-  background: linear-gradient(140deg, #7b69e8 0%, #4b3baf 100%);
+  color: #fffdf6;
+  background: linear-gradient(140deg, #f28c18 0%, #e87516 100%);
   border-radius: 50%;
-  box-shadow: 0 4px 10px -4px rgba(75, 59, 175, 0.85);
+  box-shadow: 0 4px 10px -4px rgba(232, 117, 22, 0.85);
 }
 
 .route-map__badge svg {
@@ -92,7 +92,7 @@
   font-size: 12.5px;
   font-weight: 700;
   letter-spacing: -0.01em;
-  color: #2b1a46;
+  color: #4a2e0e;
 }
 
 .route-map__card-stats {
@@ -101,7 +101,7 @@
   gap: 8px;
   margin-top: 8px;
   padding-top: 8px;
-  border-top: 1px solid rgba(74, 38, 15, 0.1);
+  border-top: 1px solid rgba(74, 46, 14, 0.1);
 }
 
 .route-map__stat {
@@ -123,11 +123,11 @@
   font-weight: 700;
   line-height: 1.2;
   letter-spacing: -0.02em;
-  color: #2b1a46;
+  color: #4a2e0e;
 }
 
 .route-map__stat-value--accent {
-  color: #c25400;
+  color: #c25c0c;
 }
 
 /* ---------------- Pins ---------------- */
@@ -149,7 +149,7 @@
 }
 
 .route-map__stop.is-active .route-map__pin-head {
-  stroke: #b04a05;
+  stroke: #c25c0c;
   stroke-opacity: 0.75;
 }
 

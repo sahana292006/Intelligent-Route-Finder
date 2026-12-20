@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Get My Location</title>
+</head>
+<body>
+  <h2>My Current Location</h2>
+
+  <button onclick="getLocation()">Use My Current Location</button>
+
+  <p id="result"></p>
+
+  <script>
+    function getLocation() {
+      const result = document.getElementById("result");
+
+      if (!navigator.geolocation) {
+        result.textContent = "Geolocation is not supported by this browser.";
+        return;
+      }
+
+      result.textContent = "Getting your location...";
+
+      navigator.geolocation.getCurrentPosition(
+        function (position) {
+          const latitude = position.coords.latitude;
+          const longitude = position.coords.longitude;
+          const accuracy = position.coords.accuracy;
+
+          result.textContent =
+            "Latitude: " + latitude +
+            " | Longitude: " + longitude +
+            " | Accuracy: " + accuracy + " metres";
+        },
+
+        function (error) {
+          result.textContent = "Could not get location: " + error.message;
+        }
+      );
+    }
+  </script>
+</body>
+</html>

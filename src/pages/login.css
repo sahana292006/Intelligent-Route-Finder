@@ -1,0 +1,259 @@
+/* ---------------- Login ("Welcome back") page only ----------------
+   Scoped to .auth.auth--login so the Register page, Dashboard and planner keep
+   their palette. Layout, illustration, fields and buttons are unchanged: this
+   file only warms and brightens the colours. */
+
+.auth.auth--login {
+  /* Medium-bright orange with golden yellow and cream: no burnt tones. */
+  --auth-orange: #f7851c;
+  --auth-orange-deep: #ec6f0a;
+  --auth-orange-text: #b8520c;
+  --auth-gold: #ffdd85;
+  --auth-amber: #ffbe3d;
+  --auth-cream: #fff8ea;
+  --auth-cream-bright: #fffdf8;
+  --auth-espresso: #3f2704;
+  --auth-ink: #3f2704;
+  --auth-muted: #7a4a12;
+
+  --orange: #f7851c;
+  --orange-bright: #ec6f0a;
+  --orange-light: #b8520c;
+  --amber: #a86200;
+  --line: rgba(120, 60, 8, 0.14);
+  --line-strong: rgba(120, 60, 8, 0.24);
+
+  background:
+    radial-gradient(56% 42% at 50% -8%, rgba(255, 251, 238, 0.82), rgba(255, 251, 238, 0) 66%),
+    radial-gradient(52% 46% at 0% 6%, rgba(255, 219, 128, 0.94), rgba(255, 219, 128, 0) 62%),
+    radial-gradient(50% 54% at 100% 22%, rgba(255, 150, 48, 0.74), rgba(255, 150, 48, 0) 64%),
+    radial-gradient(62% 48% at 72% 104%, rgba(255, 178, 60, 0.78), rgba(255, 178, 60, 0) 68%),
+    linear-gradient(156deg, #fffaf0 0%, #fff2d6 30%, #ffe3b8 62%, #ffd59d 100%);
+}
+
+/* Range rings: a touch more orange light, still barely there. */
+.auth.auth--login::before {
+  background:
+    radial-gradient(
+      circle at 92% 84%,
+      transparent 0 152px,
+      rgba(247, 133, 28, 0.16) 153px,
+      transparent 154.5px
+    ),
+    radial-gradient(
+      circle at 92% 84%,
+      transparent 0 226px,
+      rgba(247, 133, 28, 0.09) 227px,
+      transparent 228.5px
+    ),
+    radial-gradient(
+      circle at 4% 92%,
+      transparent 0 118px,
+      rgba(214, 132, 32, 0.12) 119px,
+      transparent 120.5px
+    ),
+    radial-gradient(34% 30% at 60% 44%, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0) 72%);
+}
+
+/* Soft warm vignette instead of the brown one. */
+.auth.auth--login::after {
+  background:
+    radial-gradient(128% 100% at 50% 42%, rgba(255, 150, 50, 0) 56%, rgba(240, 130, 28, 0.11) 100%),
+    repeating-linear-gradient(-45deg, rgba(120, 60, 8, 0.02) 0 1px, transparent 1px 4px);
+}
+
+/* ---------------- Header ---------------- */
+
+.auth.auth--login .logo__sub {
+  color: #b8520c;
+}
+
+.auth.auth--login .auth__top-note {
+  color: rgba(90, 46, 8, 0.72);
+}
+
+/* ---------------- Story column ---------------- */
+
+.auth.auth--login .auth__eyebrow::before {
+  background: linear-gradient(90deg, #f7851c, #ffc247);
+}
+
+.auth.auth--login .auth__headline span {
+  color: #e06a0b;
+}
+
+.auth.auth--login .auth__tagline {
+  color: #5e3608;
+}
+
+.auth.auth--login .auth__features {
+  color: #5a3508;
+}
+
+/* ---------------- Card ---------------- */
+
+.auth.auth--login .auth-card {
+  background:
+    radial-gradient(120% 80% at 100% 0%, rgba(255, 206, 122, 0.42), rgba(255, 206, 122, 0) 58%),
+    linear-gradient(168deg, #fffdf8 0%, #fff8ea 46%, #ffedd2 100%);
+  border: 1px solid rgba(233, 138, 44, 0.28);
+  box-shadow:
+    0 34px 60px -34px rgba(196, 96, 12, 0.32),
+    0 12px 24px -18px rgba(150, 80, 10, 0.2),
+    0 0 0 1px rgba(255, 205, 118, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.94);
+}
+
+.auth.auth--login .auth-card::before {
+  height: 4px;
+  background: linear-gradient(
+    90deg,
+    #f7851c 0%,
+    #ffb43c 40%,
+    #ffe08a 68%,
+    rgba(255, 224, 138, 0) 100%
+  );
+}
+
+.auth.auth--login .auth-card__head::before {
+  background: linear-gradient(90deg, #f7851c, #ffc247);
+}
+
+.auth.auth--login .auth-card__title {
+  color: #3f2704;
+}
+
+.auth.auth--login .auth-card__subtitle {
+  color: #7a4a12;
+}
+
+.auth.auth--login .auth-card__switch {
+  color: #7a4a12;
+  border-top-color: rgba(120, 60, 8, 0.14);
+}
+
+.auth.auth--login .auth-card__switch a {
+  color: #a8440a;
+  text-decoration-color: rgba(247, 133, 28, 0.5);
+}
+
+.auth.auth--login .auth-card__switch a:hover {
+  color: #c9540a;
+  text-decoration-color: #f7851c;
+}
+
+.auth.auth--login .auth__copyright {
+  color: rgba(90, 46, 8, 0.66);
+}
+
+/* ---------------- Links and notes ---------------- */
+
+.auth.auth--login .link {
+  color: #b8520c;
+}
+
+.auth.auth--login .link:hover {
+  color: #d1620a;
+}
+
+.auth.auth--login .auth-form__note {
+  color: #a14a08;
+  background: rgba(255, 221, 133, 0.36);
+  border-left-color: #ffbe3d;
+}
+
+/* ---------------- Fields ---------------- */
+
+.auth.auth--login .field__input {
+  color: #3f2704;
+  background: #fffdf8;
+  border-color: rgba(226, 132, 40, 0.4);
+}
+
+.auth.auth--login .field__input::placeholder {
+  color: rgba(74, 46, 14, 0.45);
+}
+
+.auth.auth--login .field__input:hover {
+  border-color: rgba(226, 132, 40, 0.62);
+}
+
+.auth.auth--login .field__input:focus {
+  border-color: #f7851c;
+  box-shadow: 0 0 0 3px rgba(247, 133, 28, 0.22);
+}
+
+.auth.auth--login .field__toggle {
+  color: #8a5a2a;
+}
+
+.auth.auth--login .field__toggle:hover {
+  color: #3f2704;
+  background: rgba(247, 133, 28, 0.1);
+}
+
+.auth.auth--login .field__hint {
+  color: #7a4a12;
+}
+
+/* ---------------- Checkbox ---------------- */
+
+.auth.auth--login .check__label {
+  color: #5e3508;
+}
+
+.auth.auth--login .check__box {
+  background: #fffdf8;
+  border-color: rgba(226, 132, 40, 0.45);
+}
+
+.auth.auth--login .check__label:hover .check__box {
+  border-color: #f7851c;
+}
+
+.auth.auth--login .check__input:checked + .check__box {
+  color: #fffdf6;
+  background: linear-gradient(140deg, #f78c1f, #ea6c08);
+  border-color: #ea6c08;
+}
+
+.auth.auth--login .check__input:focus-visible + .check__box {
+  outline-color: #f7851c;
+}
+
+/* ---------------- Primary button ---------------- */
+
+.auth.auth--login .btn--primary {
+  color: #40230a;
+  background: linear-gradient(100deg, #ffb64e 0%, #ff9326 46%, #f57f12 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    0 18px 30px -16px rgba(214, 104, 10, 0.55);
+}
+
+.auth.auth--login .btn--primary:hover:not(:disabled) {
+  background: linear-gradient(100deg, #ffc163 0%, #ffa03a 46%, #fb8a1c 100%);
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.6),
+    0 22px 34px -16px rgba(214, 104, 10, 0.6);
+}
+
+.auth.auth--login .btn__spinner {
+  border-color: rgba(64, 35, 10, 0.26);
+  border-top-color: #40230a;
+}
+
+/* ---------------- Alerts ---------------- */
+
+.auth.auth--login .alert--success {
+  color: #5a3505;
+  background: rgba(255, 220, 130, 0.38);
+  border-color: rgba(247, 133, 28, 0.42);
+}
+
+.auth.auth--login .alert--error {
+  color: #8a2c07;
+  background: rgba(255, 148, 60, 0.14);
+  border-color: rgba(214, 104, 10, 0.4);
+}

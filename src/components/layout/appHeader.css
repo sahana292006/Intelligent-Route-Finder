@@ -1,10 +1,10 @@
 /* ---------------- Signed-in top bar ---------------- */
 
 .app-bar {
-  --bar-ink: #382313;
-  --bar-muted: #7d6249;
-  --bar-line: rgba(56, 35, 19, 0.12);
-  --bar-line-strong: rgba(56, 35, 19, 0.18);
+  --bar-ink: #4a2e0e;
+  --bar-muted: #8a6440;
+  --bar-line: rgba(74, 46, 14, 0.12);
+  --bar-line-strong: rgba(74, 46, 14, 0.18);
 
   display: flex;
   align-items: center;
@@ -38,22 +38,24 @@
 }
 
 .app-bar__link {
-  padding: 7px 13px;
+  padding: 8px 15px;
   font-size: 12.5px;
-  font-weight: 600;
-  color: var(--bar-muted);
+  font-weight: 700;
+  color: #7a4a12;
   text-decoration: none;
-  background: #fff;
-  border: 1px solid var(--bar-line);
+  background: linear-gradient(180deg, #fffdf6, #fff4dc);
+  border: 1px solid rgba(214, 140, 45, 0.3);
   border-radius: 999px;
+  box-shadow: 0 6px 14px -14px rgba(150, 80, 13, 0.6);
   transition:
     color var(--transition),
     border-color var(--transition);
 }
 
 .app-bar__link:hover {
-  color: #b34a00;
-  border-color: rgba(244, 119, 33, 0.5);
+  color: #b85708;
+  background: linear-gradient(180deg, #fffdf6, #ffe8b5);
+  border-color: rgba(242, 140, 24, 0.6);
 }
 
 .app-bar__account {
@@ -73,8 +75,8 @@
   font-size: 12.5px;
   font-weight: 700;
   color: #7a4a00;
-  background: linear-gradient(145deg, #ffe7b6, #ffc247);
-  border: 1px solid rgba(56, 35, 19, 0.12);
+  background: linear-gradient(145deg, #fbe3b8, #ffdd85);
+  border: 1px solid rgba(74, 46, 14, 0.12);
   border-radius: 50%;
 }
 
@@ -104,12 +106,12 @@
 
 .app-bar__signout {
   flex: 0 0 auto;
-  padding: 8px 14px;
+  padding: 8px 15px;
   font-size: 12.5px;
-  font-weight: 600;
-  color: var(--bar-ink);
-  background: #fff;
-  border: 1px solid var(--bar-line-strong);
+  font-weight: 700;
+  color: #7a4a12;
+  background: linear-gradient(180deg, #fffdf6, #fff4dc);
+  border: 1px solid rgba(214, 140, 45, 0.32);
   border-radius: 999px;
   cursor: pointer;
   transition:
@@ -119,9 +121,9 @@
 }
 
 .app-bar__signout:hover {
-  color: #b34a00;
-  border-color: rgba(244, 119, 33, 0.55);
-  box-shadow: 0 8px 18px -14px rgba(56, 35, 19, 0.65);
+  color: #c25c0c;
+  border-color: rgba(232, 117, 22, 0.55);
+  box-shadow: 0 8px 18px -14px rgba(74, 46, 14, 0.65);
 }
 
 @media (max-width: 640px) {

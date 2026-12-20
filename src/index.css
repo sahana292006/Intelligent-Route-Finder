@@ -9,34 +9,54 @@
 }
 
 :root {
-  /* Warm product palette */
-  --bg: #1b1510; /* Espresso */
-  --bg-alt: #241c15; /* Raised espresso */
-  --surface: #2d241b; /* Warm brown */
-  --paper: #f2e8d6; /* Cream map paper */
-  --paper-deep: #e5d9c2; /* Folded paper */
-  --ink: #241d16; /* Ink on paper */
-  --ivory: #f7efe0; /* Cream */
-  --muted: #ab9d89; /* Warm muted grey */
-  --muted-ink: #6d6457; /* Muted ink on paper */
-  --orange: #a9551f; /* Burnt orange (actions) */
-  --orange-bright: #c06b32; /* Burnt orange highlight */
-  --amber: #d99a4e; /* Amber accent */
-  --orange-light: #e0a458; /* Amber text on espresso */
-  --orange-soft: rgba(169, 85, 31, 0.16);
-  --sage: #9baa8d; /* Muted sage on charcoal */
-  --sage-deep: #5c6b51; /* Muted sage on paper */
-  --danger: #cf7b5c;
-  --success: #8da37e;
-  --line: rgba(244, 238, 225, 0.12);
-  --line-strong: rgba(244, 238, 225, 0.22);
+  /* ---------------- Brand palette: bright yellow + orange ---------------- */
+  --choc: #4a2e0e; /* deep warm ink for text */
+  --brown: #a64e0a; /* dark orange (legacy name) */
+  --orange: #e87516; /* dark orange */
+  --orange-deep: #c25c0c;
+  --rich-orange: #f28c18; /* rich orange */
+  --gold: #f5b82e; /* golden yellow */
+  --yellow: #dfa900; /* mustard yellow */
+  --soft-yellow: #fff1b8; /* soft yellow */
+  --cream: #fff6de; /* warm cream */
+  --ivory: #fffdf5; /* near-white surface */
+  --beige: #ffe4aa;
+  --white: #ffffff;
+
+  /* Supporting warm neutrals */
+  --brown-soft: #8a6440;
+  --brown-ink: #6b3a0c;
+  --gold-deep: #dfa900;
+  --cream-deep: #fff4cf;
+  --danger: #b5451b;
+  --danger-ink: #9c3a17;
+  --sage: #5f7050;
+  --success: #6d8555;
+
+  /* ---------------- Legacy tokens ---------------- */
+  /* Older components still read these; they now resolve to the yellow/orange palette. */
+  --bg: var(--cream);
+  --bg-alt: #ffefc4;
+  --surface: var(--ivory);
+  --paper: var(--ivory);
+  --paper-deep: var(--soft-yellow);
+  --ink: var(--choc);
+  --muted: #8a6440;
+  --muted-ink: #7a5426;
+  --orange-bright: #d0680c;
+  --orange-light: #d0680c;
+  --amber: var(--gold);
+  --orange-soft: rgba(232, 117, 22, 0.14);
+  --sage-deep: var(--sage);
+  --line: rgba(74, 46, 14, 0.12);
+  --line-strong: rgba(194, 92, 12, 0.24);
 
   --font-ui: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-display: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
 
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 10px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
 
   --ease: cubic-bezier(0.4, 0, 0.2, 1);
   --transition: 180ms var(--ease);
@@ -44,18 +64,25 @@
 
 html {
   font-size: 16px;
+  color-scheme: light;
+  accent-color: var(--orange);
+  overflow-x: clip;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  color-scheme: dark;
 }
 
 body {
   min-height: 100vh;
+  overflow-x: clip;
   font-family: var(--font-ui);
   font-size: 15px;
   line-height: 1.6;
-  color: var(--ivory);
-  background: var(--bg);
+  color: var(--choc);
+  background:
+    radial-gradient(1000px 460px at 88% -12%, rgba(255, 205, 110, 0.34), rgba(255, 205, 110, 0) 70%),
+    radial-gradient(820px 460px at 2% 12%, rgba(255, 228, 165, 0.5), rgba(255, 228, 165, 0) 72%),
+    linear-gradient(170deg, #fff8e6 0%, #fff3d6 50%, #fff0ca 100%);
+  background-attachment: fixed;
 }
 
 #root {
@@ -68,33 +95,47 @@ h3 {
   font-weight: 700;
   line-height: 1.15;
   letter-spacing: -0.02em;
+  color: var(--choc);
 }
 
 a {
-  color: var(--orange-light);
+  color: var(--orange-bright);
   text-decoration: none;
   transition: color var(--transition);
 }
 
 a:hover {
-  color: var(--ivory);
+  color: var(--choc);
 }
 
 button {
   font-family: inherit;
 }
 
-input {
+input,
+select,
+textarea {
   font-family: inherit;
+  accent-color: var(--orange);
+}
+
+select option {
+  color: var(--choc);
+  background: var(--ivory);
+}
+
+select option:checked {
+  color: var(--choc);
+  background: linear-gradient(135deg, #ffe2a0, #ffd27a);
 }
 
 ::selection {
-  background: rgba(169, 85, 31, 0.3);
-  color: var(--ivory);
+  background: rgba(245, 184, 46, 0.45);
+  color: var(--choc);
 }
 
 :focus-visible {
-  outline: 2px solid var(--orange-bright);
+  outline: 2px solid var(--orange);
   outline-offset: 2px;
 }
 

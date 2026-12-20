@@ -1,0 +1,222 @@
+/*
+ * Planned-route map. The basemap is a light, low-contrast style, so the orange
+ * route, numbered stops and street names are the only things drawing the eye.
+ * The map owns its own stacking context (z-index: 0) so its panes never paint
+ * over the sticky header.
+ */
+
+.route-map {
+  position: relative;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 240px;
+  font-family: var(--font-ui);
+  background: #f1eee7;
+}
+
+.route-map .maplibregl-map {
+  font-family: var(--font-ui);
+}
+
+/* ---------------- Markers ---------------- */
+
+.route-map__mark {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 26px;
+  height: 26px;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  color: #fffdf6;
+  background: #e87516;
+  border: 2px solid #fffdf6;
+  border-radius: 50%;
+  box-shadow: 0 2px 6px rgba(74, 46, 14, 0.28);
+  cursor: pointer;
+  transition:
+    transform 120ms var(--ease),
+    box-shadow 120ms var(--ease);
+}
+
+.route-map__mark:hover,
+.route-map__mark:focus-visible {
+  box-shadow: 0 4px 10px rgba(74, 46, 14, 0.34);
+  transform: scale(1.08);
+}
+
+.route-map__mark--start {
+  width: 22px;
+  height: 22px;
+  background: #a9500b;
+}
+
+.route-map__mark-dot {
+  width: 6px;
+  height: 6px;
+  background: #ffdd85;
+  border-radius: 50%;
+}
+
+/* ---------------- Hover card ---------------- */
+
+.route-map .maplibregl-popup {
+  max-width: 230px;
+}
+
+.route-map .maplibregl-popup-content {
+  padding: 8px 11px;
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #4a2e0e;
+  background: #fffdf6;
+  border: 1px solid rgba(194, 92, 12, 0.16);
+  border-radius: 10px;
+  box-shadow: 0 10px 20px -14px rgba(60, 34, 6, 0.6);
+}
+
+.route-map .maplibregl-popup-content strong {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #b85f0f;
+}
+
+.route-map .maplibregl-popup-content p {
+  margin: 3px 0 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.route-map .maplibregl-popup-content .route-map__popup-detail {
+  margin-top: 2px;
+  font-size: 10.5px;
+  font-weight: 400;
+  color: #a9834f;
+}
+
+.route-map .maplibregl-popup-tip {
+  border-top-color: #fffdf6;
+  border-bottom-color: #fffdf6;
+}
+
+/* ---------------- Zoom controls (top-right) ---------------- */
+
+.route-map .maplibregl-ctrl-top-right {
+  margin: 14px 14px 0 0;
+}
+
+.route-map .maplibregl-ctrl-group {
+  overflow: hidden;
+  background: #fffdf6;
+  border-radius: 12px;
+  box-shadow: 0 8px 20px -12px rgba(60, 34, 6, 0.5);
+}
+
+.route-map .maplibregl-ctrl-group button {
+  width: 36px;
+  height: 36px;
+  background: #fffdf6;
+}
+
+.route-map .maplibregl-ctrl-group button + button {
+  border-top: 1px solid rgba(194, 92, 12, 0.14);
+}
+
+.route-map .maplibregl-ctrl-group button:hover {
+  background: #fff1c9;
+}
+
+.route-map .maplibregl-ctrl-group button .maplibregl-ctrl-icon {
+  opacity: 0.72;
+}
+
+/* ---------------- Attribution ---------------- */
+
+.route-map .maplibregl-ctrl-bottom-right {
+  z-index: 2;
+}
+
+.route-map .maplibregl-ctrl-attrib {
+  padding: 2px 8px;
+  font-family: var(--font-ui);
+  font-size: 10px;
+  line-height: 1.6;
+  color: #6b5137;
+  background: rgba(255, 253, 246, 0.9);
+}
+
+.route-map .maplibregl-ctrl-attrib a {
+  color: #b85f0f;
+}
+
+.route-map .maplibregl-ctrl-attrib-button {
+  background-color: #fffdf6;
+}
+
+/* Driver position while a journey is active. The demo dot is hollow and dashed
+   so a simulated position can never look like a real GPS fix. */
+.route-map__live {
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #1f6feb;
+  border: 3px solid #ffffff;
+  box-shadow: 0 0 0 6px rgba(31, 111, 235, 0.22), 0 2px 6px rgba(20, 40, 80, 0.35);
+}
+
+.route-map__live--demo {
+  background: #fff7e8;
+  border: 3px dashed #e87516;
+  box-shadow: 0 0 0 6px rgba(232, 117, 22, 0.18);
+}
+
+.route-map__mark--done {
+  background: #5f7f52;
+  border-color: #fffdf6;
+}
+
+/* Demo delivery bike marker; MapLibre rotates the element to the road heading. */
+.route-map__bike {
+  position: relative;
+  display: block;
+  width: 34px;
+  height: 42px;
+  filter: drop-shadow(0 5px 5px rgba(74, 46, 14, 0.35));
+}
+
+.route-map__bike::before {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  border: 2px dashed rgba(232, 117, 22, 0.55);
+  border-radius: 50%;
+  animation: demo-bike-ring 6s linear infinite;
+}
+
+.route-map__bike svg {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+@keyframes demo-bike-ring {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .route-map__bike::before {
+    animation: none;
+  }
+}

@@ -1,261 +1,331 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import AppHeader from '../components/layout/AppHeader'
+import AppShell from '../components/layout/AppShell'
+import Alert from '../components/ui/Alert'
 import { useAuth } from '../context/AuthContext'
+import { readRoutePlan } from '../utils/routePlan'
+import { ApiError } from '../api/client'
+import { listJourneysRequest } from '../api/journeys'
+import { formatMoney } from '../utils/vehicle'
+import {
+  ArrowIcon,
+  ClockIcon,
+  FuelIcon,
+  PinIcon,
+  RoadIcon,
+  StackIcon,
+  UserIcon,
+} from '../components/icons'
 import './DashboardPage.css'
 
-const JOURNEYS = [
-  {
-    id: 'central-northgate',
-    status: 'Completed',
-    tone: 'done',
-    from: 'Central Depot',
-    to: 'Northgate Market',
-    distance: '12.5 km',
-    duration: '28 min',
-    stops: '4 stops',
-    when: 'Today · 09:20',
-  },
-  {
-    id: 'riverside-elm',
-    status: 'In progress',
-    tone: 'live',
-    from: 'Riverside Hub',
-    to: 'Elm Street',
-    distance: '8.2 km',
-    duration: '19 min',
-    stops: '3 stops',
-    when: 'Today · 11:05',
-  },
-  {
-    id: 'oldtown-harbour',
-    status: 'Scheduled',
-    tone: 'next',
-    from: 'Old Town',
-    to: 'Harbour Point',
-    distance: '16.4 km',
-    duration: '34 min',
-    stops: '5 stops',
-    when: 'Tomorrow · 08:00',
-  },
-]
+function formatDistance(meters) {
+  if (!Number.isFinite(meters)) return '—'
+  if (meters < 1000) return `${Math.round(meters)} m`
+  const kilometres = meters / 1000
+  return `${kilometres.toFixed(kilometres < 10 ? 1 : 0)} km`
+}
 
-const STATS = [
-  { label: 'Routes this week', value: '24' },
-  { label: 'Distance optimised', value: '186 km' },
-  { label: 'Time saved', value: '3h 40m' },
-]
+function formatDuration(seconds) {
+  if (!Number.isFinite(seconds)) return '—'
+  const minutes = Math.max(1, Math.round(seconds / 60))
+  if (minutes < 60) return `${minutes} min`
+  const hours = Math.floor(minutes / 60)
+  const rest = minutes % 60
+  return rest ? `${hours} h ${rest} min` : `${hours} h`
+}
 
-function PinIcon({ className = '' }) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M12 21.4s7.4-6.6 7.4-12A7.4 7.4 0 0 0 4.6 9.4c0 5.4 7.4 12 7.4 12Z"
-        fill="currentColor"
-      />
-      <circle cx="12" cy="9.2" r="2.7" fill="#FFF8EB" />
-    </svg>
-  )
+function formatDate(value) {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return '—'
+  return date.toLocaleString([], {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
 }
 
 export default function DashboardPage() {
-  const { user } = useAuth()
+  const { user, token } = useAuth()
+  const plan = useMemo(() => readRoutePlan(), [])
+
+  const [journeys, setJourneys] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    setError('')
+    try {
+      setJourneys(await listJourneysRequest(token))
+    } catch (failure) {
+      setError(
+        failure instanceof ApiError
+          ? failure.message
+          : 'Your journey history could not be loaded. Please try again.',
+      )
+    } finally {
+      setLoading(false)
+    }
+  }, [token])
+
+  useEffect(() => {
+    let cancelled = false
+    listJourneysRequest(token)
+      .then((rows) => {
+        if (!cancelled) setJourneys(rows)
+      })
+      .catch((failure) => {
+        if (!cancelled) {
+          setError(
+            failure instanceof ApiError
+              ? failure.message
+              : 'Your journey history could not be loaded. Please try again.',
+          )
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [token])
+
+  const stats = useMemo(() => {
+    const totalDistance = journeys.reduce(
+      (sum, journey) => sum + (Number(journey.distanceMeters) || 0),
+      0,
+    )
+    const totalCost = journeys.reduce(
+      (sum, journey) => sum + (Number(journey.energyCost) || 0),
+      0,
+    )
+    const fuelJourneys = journeys.filter(
+      (journey) => journey.energyCost !== null && journey.energyCost !== undefined,
+    ).length
+    return { totalDistance, totalCost, fuelJourneys }
+  }, [journeys])
+
+  const recent = journeys.slice(0, 3)
 
   const fullName = user?.fullName?.trim() ?? ''
   const firstName = fullName.split(' ')[0] || 'traveller'
   const initial = (fullName[0] || user?.email?.[0] || 'T').toUpperCase()
 
   return (
-    <div className="dash">
-      <AppHeader />
+    <AppShell active="dashboard">
+      <div className="dash">
+        <section className="dash-hero" aria-labelledby="dash-hero-title">
+          <img
+            className="dash-hero__art"
+            src="/assets/hero-city-scene.jpg"
+            width="1248"
+            height="832"
+            alt="Delivery rider on an orange scooter carrying a yellow delivery box."
+            decoding="async"
+          />
 
-      <main className="dash__main">
-        <section className="hero" aria-labelledby="welcome-title">
-          <div className="hero__copy">
-            <p className="hero__eyebrow">
-              <PinIcon className="hero__eyebrow-icon" />
-              Route intelligence
-            </p>
-
-            <h1 className="hero__title" id="welcome-title">
-              Welcome Back, {firstName}!
+          <div className="dash-hero__copy">
+            <h1 className="dash-hero__title" id="dash-hero-title">
+              <span className="dash-hero__pin" aria-hidden="true">
+                <PinIcon />
+              </span>
+              Plan Your <span className="dash-hero__accent">Journey</span>
             </h1>
-            <p className="hero__subtitle">Plan your next journey smartly.</p>
-            <p className="hero__support">
-              Every stop in the right order, every mile accounted for.
+            <p className="dash-hero__sub">
+              Plan deliveries across multiple locations with ease.
+            </p>
+            <p className="dash-hero__hello">
+              Welcome back, {firstName}. Ready for your next run?
             </p>
 
-            <div className="hero__actions">
-              <Link className="hero__cta" to="/planner">
-                Plan a Journey
-                <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
-                  <path
-                    d="M4 10h11M11.2 5.6 15.6 10l-4.4 4.4"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
+            <div className="dash-hero__actions">
+              <Link className="dash-hero__cta" to="/planner">
+                Plan New Journey
+                <ArrowIcon />
               </Link>
-            </div>
-
-            <div className="hero__stats">
-              {STATS.map((stat) => (
-                <div className="hero__stat" key={stat.label}>
-                  <span className="hero__stat-value">{stat.value}</span>
-                  <span className="hero__stat-label">{stat.label}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="hero__visual">
-            <svg
-              className="hero__map"
-              viewBox="0 0 440 320"
-              fill="none"
-              aria-hidden="true"
-              focusable="false"
-            >
-              <circle cx="344" cy="84" r="128" fill="#FFF8EB" fillOpacity="0.09" />
-              <circle cx="70" cy="252" r="96" fill="#FFF8EB" fillOpacity="0.07" />
-
-              <path
-                d="M52 244 L52 158 L176 158 L176 82 L312 82 L312 176 L386 176"
-                stroke="#FFF8EB"
-                strokeOpacity="0.3"
-                strokeWidth="17"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-              <path
-                d="M52 244 L52 158 L176 158 L176 82 L312 82 L312 176 L386 176"
-                stroke="#FFF8EB"
-                strokeOpacity="0.88"
-                strokeWidth="2.6"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeDasharray="0.6 13"
-              />
-
-              <circle cx="52" cy="244" r="7" fill="#FFF8EB" />
-              <circle cx="52" cy="244" r="3" fill="#E5A000" />
-
-              <g transform="translate(176 82)">
-                <path
-                  d="M0 0C0 0-11-9.9-11-17.6a11 11 0 1 1 22 0C11-9.9 0 0 0 0Z"
-                  fill="#FFF8EB"
-                />
-                <circle cy="-17.6" r="4.1" fill="#F47721" />
-              </g>
-
-              <circle
-                className="hero__pulse"
-                cx="386"
-                cy="155"
-                r="14"
-                fill="#FFF3D8"
-                fillOpacity="0.35"
-              />
-              <g transform="translate(386 176)">
-                <path
-                  d="M0 0C0 0-13-11.7-13-20.8A13 13 0 1 1 13-20.8C13-11.7 0 0 0 0Z"
-                  fill="#FFF8EB"
-                />
-                <circle cy="-20.8" r="4.8" fill="#D94332" />
-              </g>
-            </svg>
-
-            <div className="hero__found">
-              <span className="hero__found-badge" aria-hidden="true">
-                <svg viewBox="0 0 20 20" fill="none">
-                  <path
-                    d="m5 10.4 3.3 3.3L15 7"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              </span>
-              <span className="hero__found-text">
-                <strong>Optimal Route Found</strong>
-                <small>12.5 km · 28 min</small>
-              </span>
+              {plan && (
+                <Link className="dash-hero__ghost" to="/planner/route">
+                  Open last route
+                </Link>
+              )}
             </div>
           </div>
         </section>
 
-        <section className="profile-strip" aria-labelledby="profile-strip-title">
-          <div className="profile-strip__identity">
-            <span className="profile-strip__avatar" aria-hidden="true">
-              {initial}
+        <section className="dash-stats" aria-label="Your journey statistics">
+          <article className="dash-stat">
+            <span className="dash-stat__icon" aria-hidden="true">
+              <StackIcon />
             </span>
-            <div className="profile-strip__copy">
-              <h2 className="profile-strip__title" id="profile-strip-title">
-                {fullName || 'Your profile'}
-              </h2>
-              <p className="profile-strip__meta">{user?.email}</p>
-              <p className="profile-strip__meta">
-                {user?.phone ? user.phone : 'No phone number saved yet'}
-              </p>
-            </div>
-          </div>
-          <Link className="profile-strip__cta" to="/profile">
-            Edit profile
-          </Link>
-        </section>
-
-        <section className="recent" aria-labelledby="recent-title">
-          <div className="recent__head">
-            <div>
-              <h2 className="recent__title" id="recent-title">
-                Recent Journeys
-              </h2>
-              <p className="recent__sub">Pick up where your routes left off.</p>
-            </div>
-            <p className="recent__window">
-              <span className="recent__dot" aria-hidden="true" />
-              Last 7 days
+            <p className="dash-stat__label">Total journeys planned</p>
+            <p className="dash-stat__value">
+              {loading ? '…' : journeys.length}
             </p>
-          </div>
+            <p className="dash-stat__note">
+              {loading ? 'Loading your history' : 'Saved on this account'}
+            </p>
+          </article>
 
-          <ul className="recent__grid">
-            {JOURNEYS.map((journey) => (
-              <li key={journey.id}>
-                <article className={`journey journey--${journey.tone}`}>
-                  <header className="journey__head">
-                    <span className="journey__status">
-                      <span className="journey__status-dot" aria-hidden="true" />
-                      {journey.status}
-                    </span>
-                    <span className="journey__when">{journey.when}</span>
-                  </header>
+          <article className="dash-stat">
+            <span className="dash-stat__icon" aria-hidden="true">
+              <RoadIcon />
+            </span>
+            <p className="dash-stat__label">Total distance covered</p>
+            <p className="dash-stat__value">
+              {loading ? '…' : formatDistance(stats.totalDistance)}
+            </p>
+            <p className="dash-stat__note">Across all saved journeys</p>
+          </article>
 
-                  <div className="journey__trace" aria-hidden="true">
-                    <span className="journey__start" />
-                    <span className="journey__rail" />
-                    <PinIcon className="journey__pin" />
-                  </div>
-
-                  <h3
-                    className="journey__title"
-                    aria-label={`${journey.from} to ${journey.to}`}
-                  >
-                    {journey.from} <span aria-hidden="true">→</span> {journey.to}
-                  </h3>
-
-                  <p className="journey__meta">
-                    <strong>{journey.distance}</strong>
-                    <span>{journey.duration}</span>
-                    <span>{journey.stops}</span>
-                  </p>
-                </article>
-              </li>
-            ))}
-          </ul>
+          <article className="dash-stat">
+            <span className="dash-stat__icon" aria-hidden="true">
+              <FuelIcon />
+            </span>
+            <p className="dash-stat__label">Estimated fuel / energy cost</p>
+            <p className="dash-stat__value">
+              {loading ? '…' : stats.fuelJourneys ? formatMoney(stats.totalCost) : '—'}
+            </p>
+            <p className="dash-stat__note">
+              {loading
+                ? 'Adding up your journeys'
+                : stats.fuelJourneys
+                  ? `Estimate from ${stats.fuelJourneys} motorised journey${
+                      stats.fuelJourneys === 1 ? '' : 's'
+                    }`
+                  : 'No motorised journeys saved yet'}
+            </p>
+          </article>
         </section>
-      </main>
-    </div>
+
+        {error && (
+          <div className="dash-alert">
+            <Alert tone="error">{error}</Alert>
+            <button type="button" className="dash-retry" onClick={load}>
+              Try again
+            </button>
+          </div>
+        )}
+
+        <div className="dash-grid">
+          <section className="dash-card" aria-labelledby="dash-latest-title">
+            <header className="dash-card__head">
+              <span className="dash-card__badge dash-card__badge--soft" aria-hidden="true">
+                <StackIcon />
+              </span>
+              <h2 className="dash-card__title" id="dash-latest-title">
+                Recent journeys
+              </h2>
+              {journeys.length > 0 && (
+                <Link className="dash-card__pill dash-card__pill--soft" to="/routes">
+                  View all
+                </Link>
+              )}
+            </header>
+
+            {loading ? (
+              <div className="dash-empty">
+                <span className="dash-empty__pin" aria-hidden="true">
+                  <span className="dash-spinner" />
+                </span>
+                <p className="dash-empty__title">Loading your journeys</p>
+                <p className="dash-empty__text">
+                  Reading your saved routes from your account.
+                </p>
+              </div>
+            ) : recent.length === 0 ? (
+              <div className="dash-empty">
+                <span className="dash-empty__pin" aria-hidden="true">
+                  <PinIcon />
+                </span>
+                <p className="dash-empty__title">No journeys yet</p>
+                <p className="dash-empty__text">
+                  Add a starting point and destinations. Your finished journeys will appear
+                  here.
+                </p>
+                <Link className="dash-card__cta" to="/planner">
+                  Plan your first journey
+                  <ArrowIcon />
+                </Link>
+              </div>
+            ) : (
+              <>
+                <ul className="dash-recent">
+                  {recent.map((journey) => (
+                    <li className="dash-recent__item" key={journey.id}>
+                      <div className="dash-recent__copy">
+                        <p className="dash-recent__date">{formatDate(journey.createdAt)}</p>
+                        <p className="dash-recent__title">{journey.title}</p>
+                        <p className="dash-recent__places">
+                          {journey.startName}
+                          {journey.destinations ? ` → ${journey.destinations}` : ''}
+                        </p>
+                      </div>
+                      <div className="dash-recent__meta">
+                        <span>
+                          <RoadIcon />
+                          {formatDistance(journey.distanceMeters)}
+                        </span>
+                        <span>
+                          <ClockIcon />
+                          {formatDuration(journey.durationSeconds)}
+                        </span>
+                        <span>
+                          <FuelIcon />
+                          {journey.energyCost === null || journey.energyCost === undefined
+                            ? 'No fuel'
+                            : formatMoney(journey.energyCost)}
+                        </span>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+
+                <div className="dash-card__foot">
+                  <p className="dash-card__note">
+                    Fuel and energy costs are estimates from your own efficiency and price.
+                  </p>
+                  <Link className="dash-card__cta" to="/routes">
+                    My routes
+                    <ArrowIcon />
+                  </Link>
+                </div>
+              </>
+            )}
+          </section>
+
+          <section className="dash-card" aria-labelledby="dash-profile-title">
+            <header className="dash-card__head">
+              <span className="dash-card__badge dash-card__badge--soft" aria-hidden="true">
+                <UserIcon />
+              </span>
+              <h2 className="dash-card__title" id="dash-profile-title">
+                Your profile
+              </h2>
+            </header>
+
+            <div className="dash-profile">
+              <span className="dash-profile__avatar" aria-hidden="true">
+                {initial}
+              </span>
+              <div className="dash-profile__copy">
+                <p className="dash-profile__name">{fullName || 'Your profile'}</p>
+                <p className="dash-profile__meta">{user?.email}</p>
+                <p className="dash-profile__meta">
+                  {user?.phone ? user.phone : 'No phone number saved yet'}
+                </p>
+              </div>
+            </div>
+
+            <Link className="dash-card__cta dash-card__cta--ghost" to="/profile">
+              Edit profile
+              <ArrowIcon />
+            </Link>
+          </section>
+        </div>
+      </div>
+    </AppShell>
   )
 }

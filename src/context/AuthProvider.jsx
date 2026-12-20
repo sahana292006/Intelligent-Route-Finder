@@ -75,10 +75,10 @@ export function AuthProvider({ children }) {
 
   const signUp = useCallback((payload) => registerRequest(payload), [])
 
-  /** Saves name/phone for the signed-in account and keeps the session user in sync. */
+  /** Saves the profile fields and keeps the session user in sync. */
   const updateProfile = useCallback(
-    async ({ fullName, phone }) => {
-      const updated = await updateProfileRequest(state.token, { fullName, phone })
+    async (fields) => {
+      const updated = await updateProfileRequest(state.token, fields)
       setState((current) => ({ ...current, user: updated }))
       return updated
     },

@@ -10,6 +10,7 @@ import { useAuth } from '../context/AuthContext'
 import { ApiError } from '../api/client'
 import { validateEmail, validateLoginPassword } from '../utils/validation'
 import './auth.css'
+import './login.css'
 
 export default function LoginPage() {
   const { signIn } = useAuth()
@@ -62,7 +63,7 @@ export default function LoginPage() {
   }
 
   return (
-    <AuthLayout>
+    <AuthLayout variant="login">
       <section className="auth-card" aria-labelledby="login-title">
         <header className="auth-card__head">
           <h1 className="auth-card__title" id="login-title">

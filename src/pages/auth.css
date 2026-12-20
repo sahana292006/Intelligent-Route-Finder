@@ -3,14 +3,14 @@
   width: 100%;
   padding: 24px 26px 22px;
   background:
-    radial-gradient(120% 78% at 100% 0%, rgba(255, 194, 71, 0.2), rgba(255, 194, 71, 0) 56%),
-    linear-gradient(168deg, #fffdf7 0%, #fffaf0 48%, #fff5e0 100%);
-  border: 1px solid rgba(74, 38, 15, 0.14);
+    radial-gradient(120% 78% at 100% 0%, rgba(255, 221, 133, 0.2), rgba(255, 221, 133, 0) 56%),
+    linear-gradient(168deg, #fffdf6 0%, #fffdf6 48%, #fff5e0 100%);
+  border: 1px solid rgba(74, 46, 14, 0.14);
   border-radius: 16px;
   box-shadow:
-    0 34px 60px -36px rgba(74, 38, 15, 0.58),
-    0 10px 22px -18px rgba(74, 38, 15, 0.28),
-    0 0 0 1px rgba(255, 194, 71, 0.22),
+    0 34px 60px -36px rgba(74, 46, 14, 0.58),
+    0 10px 22px -18px rgba(74, 46, 14, 0.28),
+    0 0 0 1px rgba(255, 221, 133, 0.22),
     inset 0 1px 0 rgba(255, 255, 255, 0.92);
   backdrop-filter: blur(12px);
 }
@@ -22,7 +22,7 @@
   height: 3px;
   border-radius: 16px 16px 0 0;
   /* Orange into golden yellow: both brand colours on the card edge */
-  background: linear-gradient(90deg, #f06a00 0%, #f79b12 42%, #ffc247 68%, rgba(255, 194, 71, 0) 100%);
+  background: linear-gradient(90deg, #e87516 0%, #f5b82e 42%, #ffdd85 68%, rgba(255, 221, 133, 0) 100%);
   pointer-events: none;
 }
 
@@ -39,7 +39,7 @@
   left: 0;
   width: 28px;
   height: 2px;
-  background: linear-gradient(90deg, #f06a00, #ffc247);
+  background: linear-gradient(90deg, #e87516, #ffdd85);
 }
 
 .auth-card__title {
@@ -48,14 +48,14 @@
   font-weight: 700;
   letter-spacing: -0.032em;
   line-height: 1.12;
-  color: #4a260f;
+  color: #4a2e0e;
 }
 
 .auth-card__subtitle {
   margin-top: 7px;
   font-size: 13px;
   line-height: 1.55;
-  color: #7a5233;
+  color: #8a5a2a;
 }
 
 .auth-form {
@@ -80,21 +80,21 @@
   padding: 9px 11px;
   font-size: 11.5px;
   line-height: 1.5;
-  color: #8a3b00;
-  background: rgba(255, 194, 71, 0.3);
-  border-left: 2px solid #e99a16;
+  color: #a64e0a;
+  background: rgba(255, 221, 133, 0.3);
+  border-left: 2px solid #f5b82e;
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
 }
 
 .link {
-  color: #9c3f00;
+  color: #a64e0a;
   font-size: 12.5px;
   font-weight: 600;
   transition: color var(--transition);
 }
 
 .link:hover {
-  color: #c25400;
+  color: #c25c0c;
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -112,21 +112,21 @@
   padding-top: 14px;
   font-size: 12.5px;
   text-align: center;
-  color: #7a5233;
-  border-top: 1px solid rgba(74, 38, 15, 0.14);
+  color: #8a5a2a;
+  border-top: 1px solid rgba(74, 46, 14, 0.14);
 }
 
 .auth-card__switch a {
   font-weight: 600;
-  color: #4a260f;
+  color: #4a2e0e;
   text-decoration: underline;
   text-decoration-color: rgba(240, 106, 0, 0.45);
   text-underline-offset: 3px;
 }
 
 .auth-card__switch a:hover {
-  color: #c25400;
-  text-decoration-color: #f06a00;
+  color: #c25c0c;
+  text-decoration-color: #e87516;
 }
 
 /* ---------------- Shared form controls on the cream surface ---------------- */
@@ -139,19 +139,19 @@
 .auth .field__input {
   color: var(--auth-ink);
   background: #fffdf6;
-  border-color: rgba(74, 38, 15, 0.24);
+  border-color: rgba(74, 46, 14, 0.24);
 }
 
 .auth .field__input::placeholder {
-  color: rgba(74, 38, 15, 0.48);
+  color: rgba(74, 46, 14, 0.48);
 }
 
 .auth .field__input:hover {
-  border-color: rgba(74, 38, 15, 0.4);
+  border-color: rgba(74, 46, 14, 0.4);
 }
 
 .auth .field__input:focus {
-  border-color: #f06a00;
+  border-color: #e87516;
   box-shadow: 0 0 0 3px rgba(240, 106, 0, 0.2);
 }
 
@@ -160,7 +160,7 @@
 }
 
 .auth .field--error .field__input:focus {
-  border-color: #b22e00;
+  border-color: #9c3a17;
   box-shadow: 0 0 0 3px rgba(178, 46, 0, 0.15);
 }
 
@@ -169,39 +169,39 @@
 }
 
 .auth .field__toggle:hover {
-  color: #4a260f;
-  background: rgba(74, 38, 15, 0.07);
+  color: #4a2e0e;
+  background: rgba(74, 46, 14, 0.07);
 }
 
 .auth .field__hint {
-  color: #84664b;
+  color: #8a6440;
 }
 
 .auth .field__error {
-  color: #a33208;
+  color: #9c3a17;
 }
 
 .auth .check__label {
-  color: #5c4329;
+  color: #6b4218;
 }
 
 .auth .check__box {
   background: #fffdf6;
-  border-color: rgba(74, 38, 15, 0.3);
+  border-color: rgba(74, 46, 14, 0.3);
 }
 
 .auth .check__label:hover .check__box {
-  border-color: #f06a00;
+  border-color: #e87516;
 }
 
 .auth .check__input:checked + .check__box {
-  color: #fffaf0;
-  background: #4a260f;
-  border-color: #4a260f;
+  color: #fffdf6;
+  background: #4a2e0e;
+  border-color: #4a2e0e;
 }
 
 .auth .check__input:focus-visible + .check__box {
-  outline-color: #f06a00;
+  outline-color: #e87516;
 }
 
 .auth .check--error .check__box {
@@ -209,35 +209,35 @@
 }
 
 .auth .check__text a {
-  color: #8a3b00;
+  color: #a64e0a;
   text-decoration-color: rgba(240, 106, 0, 0.45);
 }
 
 .auth .check__text a:hover {
-  color: #c25400;
-  text-decoration-color: #f06a00;
+  color: #c25c0c;
+  text-decoration-color: #e87516;
 }
 
 /* Orange to amber gradient keeps both brand colours in the primary action */
 .auth .btn--primary {
-  color: #2e1408;
-  background: linear-gradient(100deg, #f06a00 0%, #f5820d 48%, #e99a16 100%);
+  color: #3a2415;
+  background: linear-gradient(100deg, #ffdd85 0%, #f5b82e 52%, #dfa900 100%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.42),
-    0 16px 28px -16px rgba(164, 62, 0, 0.6);
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    0 16px 28px -16px rgba(200, 100, 10, 0.65);
 }
 
 .auth .btn--primary:hover:not(:disabled) {
-  background: linear-gradient(100deg, #fb7a0d 0%, #fb9318 48%, #f0a72a 100%);
+  background: linear-gradient(100deg, #f9d489 0%, #f6b757 52%, #e8a53a 100%);
   transform: translateY(-1px);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.48),
-    0 20px 32px -16px rgba(164, 62, 0, 0.68);
+    inset 0 1px 0 rgba(255, 255, 255, 0.6),
+    0 20px 32px -16px rgba(200, 100, 10, 0.7);
 }
 
 .auth .btn__spinner {
   border-color: rgba(51, 23, 10, 0.28);
-  border-top-color: #33170a;
+  border-top-color: #3a2415;
 }
 
 .auth .alert--error {
@@ -248,7 +248,7 @@
 
 .auth .alert--success {
   color: #5a3505;
-  background: rgba(255, 194, 71, 0.34);
+  background: rgba(255, 221, 133, 0.34);
   border-color: rgba(233, 154, 22, 0.55);
 }
 

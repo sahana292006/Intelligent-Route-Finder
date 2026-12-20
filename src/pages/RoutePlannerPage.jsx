@@ -1,753 +1,1249 @@
-import { useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
-import Logo from '../components/brand/Logo'
-import FormField from '../components/ui/FormField'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import AppShell from '../components/layout/AppShell'
+import LocationField from '../components/planner/LocationField'
+import JourneyIllustration from '../components/planner/JourneyIllustration'
+import PriorityPicker from '../components/planner/PriorityPicker'
+import DurationStepper from '../components/planner/DurationStepper'
+import TravelModePicker from '../components/planner/TravelModePicker'
+import {
+  AlertIcon,
+  ArrowIcon,
+  CheckIcon,
+  ClockIcon,
+  CrosshairIcon,
+  FlagIcon,
+  PhoneIcon,
+  PinIcon,
+  PlusIcon,
+  RoadIcon,
+  TrashIcon,
+  UserIcon,
+} from '../components/icons'
+import { ApiError } from '../api/client'
+import { geocodeRequest, reverseGeocodeRequest, routeRequest } from '../api/geo'
 import { useAuth } from '../context/AuthContext'
+import { useVoiceInput } from '../hooks/useVoiceInput'
+import { saveRoutePlan } from '../utils/routePlan'
+import { DELIVERY_DURATIONS, PRIORITY_VALUES } from '../utils/stopOptions'
+import { DEFAULT_VEHICLE, modeDetails, normaliseVehicle, vehicleProblem } from '../utils/vehicle'
 import './RoutePlannerPage.css'
 
-const EMPTY_START_ERROR = 'Starting location is required.'
-const EMPTY_NAME_ERROR = 'Delivery person name is required.'
+const AREA_NAME = 'Davanagere, Karnataka'
 
-/* ---------------- Icons ---------------- */
+/** Scrolls and focuses the first invalid field or message so Continue always responds visibly. */
+function revealError(selector) {
+  requestAnimationFrame(() => {
+    const container = document.querySelector(selector)
+    if (!container) return
+    container.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    const focusTarget = container.matches('input, button, select, textarea, [tabindex]')
+      ? container
+      : container.querySelector('input, button, select, textarea, [tabindex]')
+    focusTarget?.focus?.({ preventScroll: true })
+  })
+}
 
-function UserIcon() {
+/** One destination with optional priority and a default delivery duration. */
+function newStop(id) {
+  return { id, text: '', place: null, priority: null, deliveryMinutes: 10 }
+}
+
+/** The vehicle saved in the profile, else the empty four-wheeler default. */
+function vehicleFromProfile(user) {
+  if (!user?.defaultMode) return normaliseVehicle(DEFAULT_VEHICLE)
+  return normaliseVehicle({
+    mode: user.defaultMode,
+    fuel: user.defaultFuel,
+    efficiency: user.defaultEfficiency ?? '',
+    price: user.defaultPrice ?? '',
+  })
+}
+
+/** Warm circular delivery-person avatar for the planner header card. */
+function DriverAvatar() {
   return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <circle cx="12" cy="8.4" r="3.8" stroke="currentColor" strokeWidth="1.8" />
-      <path
-        d="M4.8 20.2c.5-3.6 3.6-5.7 7.2-5.7s6.7 2.1 7.2 5.7"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-      />
+    <svg viewBox="0 0 96 96" className="planner__avatar-svg" aria-hidden="true">
+      <circle cx="48" cy="48" r="46" fill="#ffe6b0" />
+      <circle cx="48" cy="48" r="46" fill="none" stroke="#f0b24a" strokeWidth="2" />
+      <path d="M18 92c3-17 14-27 30-27s27 10 30 27" fill="#f28c18" />
+      <path d="M37 63h22l6 19H31Z" fill="#e87516" />
+      <path d="M40 57l8 8 8-8 4 5-12 10-12-10Z" fill="#fff4dc" opacity="0.9" />
+      <circle cx="48" cy="38" r="15" fill="#f3b67e" />
+      <path d="M33 35c0-10 7-17 15-17s15 7 15 17c-5-4-9-5-15-5s-10 1-15 5Z" fill="#4a2e0e" />
+      <path d="M32 33c2-10 8-16 16-16s14 6 16 16l-6-3c-2-4-6-6-10-6s-8 2-10 6Z" fill="#f28c18" />
+      <path d="M63 31c5 0 8 2 9 5l-10 1Z" fill="#e87516" />
+      <circle cx="42.5" cy="39" r="1.7" fill="#4a2e0e" />
+      <circle cx="53.5" cy="39" r="1.7" fill="#4a2e0e" />
+      <path d="M43 45c3 3 7 3 10 0" stroke="#a8572d" strokeWidth="1.8" strokeLinecap="round" fill="none" />
+      <rect x="54" y="61" width="27" height="21" rx="3" fill="#f7c65b" stroke="#c98a2b" strokeWidth="1.5" />
+      <path d="M54 68h27" stroke="#e2a43c" strokeWidth="1.4" />
+      <path d="M64 61v21" stroke="#e2a43c" strokeWidth="1.4" />
     </svg>
   )
 }
 
-function PhoneIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M7.1 3.6h2.5l1.5 3.7-1.9 1.4a11.4 11.4 0 0 0 5.1 5.1l1.4-1.9 3.7 1.5v2.5a2.2 2.2 0 0 1-2.4 2.2C10.4 17.5 6.5 13.6 4.9 6a2.2 2.2 0 0 1 2.2-2.4Z"
-        stroke="currentColor"
-        strokeWidth="1.7"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  )
+/** Thrown when a typed place cannot be used, so the message lands on that field. */
+class FieldLookupError extends Error {
+  constructor(field, message) {
+    super(message)
+    this.name = 'FieldLookupError'
+    this.field = field
+  }
 }
 
-function PinIcon({ className = '' }) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M12 21.4s7.4-6.6 7.4-12A7.4 7.4 0 0 0 4.6 9.4c0 5.4 7.4 12 7.4 12Z"
-        fill="currentColor"
-      />
-      <circle cx="12" cy="9.2" r="2.6" fill="#FFF7E8" />
-    </svg>
-  )
-}
-
-function StartPinIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M12 21.4s7.4-6.6 7.4-12A7.4 7.4 0 0 0 4.6 9.4c0 5.4 7.4 12 7.4 12Z"
-        stroke="currentColor"
-        strokeWidth="1.7"
-      />
-      <circle cx="12" cy="9.2" r="2.8" fill="currentColor" />
-    </svg>
-  )
-}
-
-function PlusIcon() {
-  return (
-    <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
-      <path
-        d="M10 4.5v11M4.5 10h11"
-        stroke="currentColor"
-        strokeWidth="1.9"
-        strokeLinecap="round"
-      />
-    </svg>
-  )
-}
-
-function TrashIcon() {
-  return (
-    <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
-      <path
-        d="M4.4 6h11.2M8 3.8h4M6.3 6l.7 9.1a1.3 1.3 0 0 0 1.3 1.1h3.4a1.3 1.3 0 0 0 1.3-1.1L13.7 6"
-        stroke="currentColor"
-        strokeWidth="1.4"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  )
-}
-
-function ArrowIcon() {
-  return (
-    <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
-      <path
-        d="M4 10h11M11.2 5.6 15.6 10l-4.4 4.4"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  )
-}
-
-function CheckIcon() {
-  return (
-    <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
-      <path
-        d="m5 10.4 3.3 3.3L15 7"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  )
-}
-
-function DashboardIcon() {
-  return (
-    <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
-      <path
-        d="M3.4 8.1 10 3l6.6 5.1v7.6a1.3 1.3 0 0 1-1.3 1.3H4.7a1.3 1.3 0 0 1-1.3-1.3Z"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinejoin="round"
-      />
-      <path d="M7.9 17v-4.6h4.2V17" stroke="currentColor" strokeWidth="1.6" />
-    </svg>
-  )
-}
-
-function RouteIcon() {
-  return (
-    <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
-      <circle cx="5" cy="15" r="2.2" stroke="currentColor" strokeWidth="1.6" />
-      <circle cx="15" cy="5" r="2.2" stroke="currentColor" strokeWidth="1.6" />
-      <path
-        d="M7.2 15h3.4a3 3 0 0 0 0-6h-1.2a3 3 0 0 1 0-6h2.4"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-      />
-    </svg>
-  )
-}
-
-function StackIcon() {
-  return (
-    <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
-      <rect x="3.4" y="4" width="13.2" height="12" rx="2.4" stroke="currentColor" strokeWidth="1.6" />
-      <path d="M6.8 8h6.4M6.8 11.4h4.2" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-    </svg>
-  )
-}
-
-function LogoutIcon() {
-  return (
-    <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
-      <path
-        d="M12.4 6V4.6A1.6 1.6 0 0 0 10.8 3H4.6A1.6 1.6 0 0 0 3 4.6v10.8A1.6 1.6 0 0 0 4.6 17h6.2a1.6 1.6 0 0 0 1.6-1.6V14"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-      />
-      <path
-        d="M8.6 10h8.2M14 7.2 16.8 10 14 12.8"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  )
-}
-
-function ChevronIcon() {
-  return (
-    <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
-      <path
-        d="m6.4 8.2 3.6 3.6 3.6-3.6"
-        stroke="currentColor"
-        strokeWidth="1.7"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  )
-}
-
-/* ---------------- Illustrations ---------------- */
-
-/** Hero illustration: delivery rider on a scooter. */
-function JourneyArt() {
-  return (
-    <img
-      className="planner__art"
-      src="/assets/hero-city-scene.jpg"
-      width="1248"
-      height="832"
-      alt="Delivery rider on an orange scooter with a yellow delivery box, in front of a softly faded city skyline, trees and a dashed route line with location pins."
-      decoding="async"
-    />
-  )
-}
-
-/** Small route vignette for the sidebar footer. */
-function SidebarArt() {
-  return (
-    <svg className="planner__side-art" viewBox="0 0 220 130" fill="none" aria-hidden="true">
-      <path
-        d="M18 104C46 104 44 72 72 72s30 26 58 26 30-44 56-44"
-        stroke="#FFBF47"
-        strokeOpacity="0.55"
-        strokeWidth="2.6"
-        strokeLinecap="round"
-        strokeDasharray="3 9"
-      />
-      <circle cx="18" cy="104" r="6" fill="#FFBF47" />
-      <circle cx="18" cy="104" r="2.4" fill="#5A3825" />
-      <g transform="translate(186 54)">
-        <path d="M0 0c0 0-13-11.7-13-20.8a13 13 0 1 1 26 0C13-11.7 0 0 0 0Z" fill="#F47721" />
-        <circle cy="-20.8" r="4.4" fill="#FFF7E8" />
-      </g>
-      <g transform="translate(92 86)" opacity="0.9">
-        <rect x="0" y="0" width="30" height="24" rx="4" fill="#FFBF47" />
-        <path d="M0 8h30" stroke="#5A3825" strokeOpacity="0.22" strokeWidth="2" />
-        <path d="M15 0v24" stroke="#5A3825" strokeOpacity="0.18" strokeWidth="2" />
-      </g>
-    </svg>
-  )
-}
-
-/** Road with pins for the journey summary card. */
-function SummaryArt() {
-  return (
-    <svg className="planner__summary-art" viewBox="0 0 220 110" fill="none" aria-hidden="true">
-      <path
-        d="M8 84C50 84 46 40 92 40c38 0 42 34 84 34 12 0 22-4 30-10"
-        stroke="#F47721"
-        strokeOpacity="0.35"
-        strokeWidth="14"
-        strokeLinecap="round"
-      />
-      <path
-        d="M8 84C50 84 46 40 92 40c38 0 42 34 84 34 12 0 22-4 30-10"
-        stroke="#FFF7E8"
-        strokeWidth="2.6"
-        strokeLinecap="round"
-        strokeDasharray="4 11"
-      />
-      <circle cx="8" cy="84" r="7" fill="#FFF7E8" stroke="#F47721" strokeWidth="2.4" />
-      <g transform="translate(202 56)">
-        <path d="M0 0c0 0-13-11.7-13-20.8a13 13 0 1 1 26 0C13-11.7 0 0 0 0Z" fill="#5A3825" />
-        <circle cy="-20.8" r="4.4" fill="#FFBF47" />
-      </g>
-      <g transform="translate(78 18)" opacity="0.95">
-        <rect x="0" y="0" width="34" height="26" rx="5" fill="#FFBF47" />
-        <path d="M0 9h34" stroke="#5A3825" strokeOpacity="0.2" strokeWidth="2" />
-        <path d="M17 0v26" stroke="#5A3825" strokeOpacity="0.16" strokeWidth="2" />
-      </g>
-    </svg>
-  )
+/** Thrown when the geocoder found several real places and the user must choose. */
+class PlaceChoiceNeeded extends Error {
+  constructor(field) {
+    super('Choose which of the matching places you meant.')
+    this.name = 'PlaceChoiceNeeded'
+    this.field = field
+  }
 }
 
 /* ---------------- Page ---------------- */
 
 export default function RoutePlannerPage() {
-  const { user, signOut } = useAuth()
+  const { user, token } = useAuth()
+  const navigate = useNavigate()
 
-  // Saved profile details seed the delivery person; edits below stay trip-specific.
-  const profileDefaults = { name: user?.fullName ?? '', contact: user?.phone ?? '' }
+  const [driver, setDriver] = useState({ name: user?.fullName ?? '', contact: user?.phone ?? '' })
+  // `source` keeps a GPS fix separate from a manually typed place, so an old
+  // GPS location is never reused when a fresh request fails.
+  const [start, setStart] = useState({ text: '', place: null, source: null })
+  const [stops, setStops] = useState(() => [newStop('stop-1')])
+  const [vehicle, setVehicle] = useState(() => vehicleFromProfile(user))
+  const [errors, setErrors] = useState({ name: '', start: '', stops: {}, meta: {}, vehicle: '', form: '' })
+  const [busy, setBusy] = useState(false)
+  const [progress, setProgress] = useState('')
+  const [gpsStatus, setGpsStatus] = useState('idle')
+  const [gpsError, setGpsError] = useState('')
+  const [gpsFix, setGpsFix] = useState(null)
+  const [choices, setChoices] = useState(null)
+  const [lookupBusy, setLookupBusy] = useState(null)
+  const [voiceLang, setVoiceLang] = useState('en-IN')
 
-  const [person, setPerson] = useState({ ...profileDefaults, gender: '' })
-  const [start, setStart] = useState('')
-  const [destinations, setDestinations] = useState(() => [{ id: 'stop-1', value: '' }])
-  const [errors, setErrors] = useState({
-    name: '',
-    start: '',
-    destinations: {},
-    form: '',
-  })
-  const [confirmed, setConfirmed] = useState(null)
-
+  // Identifies the newest location request, so late callbacks are ignored.
+  const gpsRequest = useRef(0)
+  const gpsWatch = useRef(null)
+  const gpsRefineTimer = useRef(null)
   const nextId = useRef(2)
   const addButtonRef = useRef(null)
+  const submittingRef = useRef(false)
 
-  const firstName = user?.fullName?.trim().split(' ')[0] || ''
-  const initial = (firstName[0] || user?.email?.[0] || 'D').toUpperCase()
+  // Voice input fills only the field whose microphone was pressed. It never
+  // submits the form and stays separate from GPS location detection.
+  const voice = useVoiceInput({ lang: voiceLang, onText: handleVoiceText })
 
-  const updatePerson = (field, value) => {
-    setPerson((current) => ({ ...current, [field]: value }))
-    setConfirmed(null)
-    if (field === 'name') {
-      setErrors((current) => (current.name ? { ...current, name: '' } : current))
+  function stopGpsWatch() {
+    if (gpsWatch.current !== null) {
+      navigator.geolocation?.clearWatch?.(gpsWatch.current)
+      gpsWatch.current = null
+    }
+    if (gpsRefineTimer.current !== null) {
+      window.clearTimeout(gpsRefineTimer.current)
+      gpsRefineTimer.current = null
     }
   }
 
-  const updateStart = (value) => {
-    setStart(value)
-    setConfirmed(null)
-    setErrors((current) =>
-      current.start ? { ...current, start: '' } : current.form ? { ...current, form: '' } : current,
-    )
-  }
+  useEffect(
+    () => () => {
+      if (gpsWatch.current !== null) navigator.geolocation?.clearWatch?.(gpsWatch.current)
+      if (gpsRefineTimer.current !== null) window.clearTimeout(gpsRefineTimer.current)
+    },
+    [],
+  )
 
-  const updateDestination = (id, value) => {
-    setDestinations((current) =>
-      current.map((destination) => (destination.id === id ? { ...destination, value } : destination)),
-    )
-    setConfirmed(null)
+  useEffect(() => {
+    if (!busy) return undefined
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+    return undefined
+  }, [busy])
+
+  const stopError = (id) => errors.stops[id] ?? ''
+
+  const clearFieldError = (field, id) =>
     setErrors((current) => {
-      if (!current.destinations[id] && !current.form) return current
-      const nextDestinations = { ...current.destinations }
-      delete nextDestinations[id]
-      return { ...current, destinations: nextDestinations, form: '' }
+      if (field === 'form') return current.form ? { ...current, form: '' } : current
+      if (field === 'start')
+        return current.start || current.form ? { ...current, start: '', form: '' } : current
+      if (field === 'name')
+        return current.name || current.form ? { ...current, name: '', form: '' } : current
+      const nextStops = { ...current.stops }
+      delete nextStops[id]
+      return { ...current, stops: nextStops, form: '' }
     })
+
+  const setFieldError = (field, message, id) =>
+    setErrors((current) => {
+      if (field === 'start') return { ...current, start: message }
+      if (field === 'name') return { ...current, name: message }
+      return { ...current, stops: { ...current.stops, [id]: message } }
+    })
+
+  /* ---------------- editing ---------------- */
+
+  function handleVoiceText(targetId, text) {
+    if (targetId === 'start') {
+      setStart({ text, place: null, source: text.trim() ? 'manual' : null })
+      setGpsError('')
+      setGpsStatus('idle')
+      setGpsFix(null)
+      setChoices((current) => (current?.fieldId === 'start' ? null : current))
+      clearFieldError('start')
+      return
+    }
+    setStops((current) =>
+      current.map((stop) => (stop.id === targetId ? { ...stop, text, place: null } : stop)),
+    )
+    setChoices((current) => (current?.fieldId === targetId ? null : current))
+    clearFieldError('stops', targetId)
   }
 
-  const addDestination = () => {
-    const destination = { id: `stop-${nextId.current}`, value: '' }
+  const updateStart = (text) => {
+    setStart({ text, place: null, source: text.trim() ? 'manual' : null })
+    setGpsError('')
+    setGpsStatus('idle')
+    setGpsFix(null)
+    setChoices((current) => (current?.fieldId === 'start' ? null : current))
+    clearFieldError('start')
+    voice.clearError('start')
+  }
+
+  const updateStop = (id, text) => {
+    setStops((current) =>
+      current.map((stop) => (stop.id === id ? { ...stop, text, place: null } : stop)),
+    )
+    setChoices((current) => (current?.fieldId === id ? null : current))
+    clearFieldError('stops', id)
+    voice.clearError(id)
+  }
+
+  const addStop = () => {
+    const stop = newStop(`stop-${nextId.current}`)
     nextId.current += 1
-    setDestinations((current) => [...current, destination])
-    setConfirmed(null)
+    setStops((current) => [...current, stop])
     setErrors((current) => (current.form ? { ...current, form: '' } : current))
-    requestAnimationFrame(() => {
-      document.getElementById(`${destination.id}-input`)?.focus()
-    })
+    requestAnimationFrame(() => document.getElementById(`${stop.id}-input`)?.focus())
   }
 
-  const removeDestination = (id) => {
-    setDestinations((current) => current.filter((destination) => destination.id !== id))
-    setConfirmed(null)
+  const updateStopMeta = (id, patch) => {
+    setStops((current) =>
+      current.map((stop) => (stop.id === id ? { ...stop, ...patch } : stop)),
+    )
     setErrors((current) => {
-      const nextDestinations = { ...current.destinations }
-      delete nextDestinations[id]
-      return { ...current, destinations: nextDestinations, form: '' }
+      if (!current.meta[id] && !current.form) return current
+      const nextMeta = { ...current.meta }
+      delete nextMeta[id]
+      return { ...current, meta: nextMeta, form: '' }
     })
   }
 
-  const clearAll = () => {
-    setPerson({ ...profileDefaults, gender: '' })
-    setStart('')
-    setDestinations([{ id: `stop-${nextId.current}`, value: '' }])
-    nextId.current += 1
-    setErrors({ name: '', start: '', destinations: {}, form: '' })
-    setConfirmed(null)
-    document.getElementById('planner-person-name')?.focus()
+  const removeStop = (id) => {
+    setStops((current) => current.filter((stop) => stop.id !== id))
+    setErrors((current) => {
+      const nextStops = { ...current.stops }
+      delete nextStops[id]
+      return { ...current, stops: nextStops, form: '' }
+    })
   }
 
-  const handleSubmit = (event) => {
-    event.preventDefault()
+  const resetAll = () => {
+    setDriver({ name: user?.fullName ?? '', contact: user?.phone ?? '' })
+    setStart({ text: '', place: null, source: null })
+    setStops([newStop(`stop-${nextId.current}`)])
+    nextId.current += 1
+    setErrors({ name: '', start: '', stops: {}, meta: {}, vehicle: '', form: '' })
+    setVehicle(vehicleFromProfile(user))
+    setGpsError('')
+    setGpsStatus('idle')
+    setGpsFix(null)
+    setChoices(null)
+    setLookupBusy(null)
+    voice.stop()
+    voice.clearError()
+    gpsRequest.current += 1
+    stopGpsWatch()
+  }
 
-    const destinationErrors = {}
-    destinations.forEach((destination, index) => {
-      if (!destination.value.trim()) {
-        destinationErrors[destination.id] = `Destination ${index + 1} is required.`
+  /* ---------------- geocoding ---------------- */
+
+  /** True when the returned place clearly mentions what the user typed. */
+  function matchesTypedText(place, typed) {
+    const tokens = typed
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((token) => token.length >= 3)
+    if (!tokens.length) return true
+    const haystack = `${place.name ?? ''} ${place.label ?? ''}`.toLowerCase()
+    return tokens.every((token) => haystack.includes(token))
+  }
+
+  const setPlaceForField = (fieldId, place) => {
+    if (fieldId === 'start') setStart((current) => ({ ...current, place }))
+    else
+      setStops((current) =>
+        current.map((stop) => (stop.id === fieldId ? { ...stop, place } : stop)),
+      )
+  }
+
+  const clearLookupError = (fieldId) => {
+    if (fieldId === 'start') clearFieldError('start')
+    else clearFieldError('stops', fieldId)
+  }
+
+  const showLookupError = (fieldId, message) => {
+    if (fieldId === 'start') setFieldError('start', message)
+    else setFieldError('stops', message, fieldId)
+  }
+
+  async function fetchCandidates(text, fieldId) {
+    try {
+      return await geocodeRequest(token, text.trim())
+    } catch (error) {
+      if (error instanceof ApiError) throw new FieldLookupError(fieldId, error.message)
+      throw error
+    }
+  }
+
+  /**
+   * One result that clearly matches is used straight away. Anything else — several
+   * real matches, or a single result that does not mention what was typed — is
+   * offered to the user instead of silently taking the first hit.
+   */
+  function applyCandidates(fieldId, candidates, typed) {
+    if (!candidates.length) {
+      throw new FieldLookupError(
+        fieldId,
+        `We couldn't find “${typed}”. Check the spelling or pick a suggestion.`,
+      )
+    }
+
+    if (candidates.length === 1 && !candidates[0].needsResolve && matchesTypedText(candidates[0], typed)) {
+      setPlaceForField(fieldId, candidates[0])
+      setChoices(null)
+      clearLookupError(fieldId)
+      return true
+    }
+
+    setChoices({ fieldId, options: candidates, typed })
+    return false
+  }
+
+  async function chooseCandidate(option) {
+    if (!choices) return
+    const { fieldId } = choices
+    if (!option.needsResolve) {
+      selectPlace(fieldId, option)
+      clearLookupError(fieldId)
+      return
+    }
+
+    setLookupBusy(fieldId)
+    try {
+      const place = await resolveSuggestion(option)
+      selectPlace(fieldId, place)
+      clearLookupError(fieldId)
+    } catch (error) {
+      showLookupError(fieldId, error.message)
+    } finally {
+      setLookupBusy(null)
+    }
+  }
+
+  /** A suggestion chosen straight from the typing dropdown. */
+  async function pickSuggestion(fieldId, option) {
+    if (!option.needsResolve) {
+      selectPlace(fieldId, option)
+      return
+    }
+
+    setLookupBusy(fieldId)
+    try {
+      const place = await resolveSuggestion(option)
+      selectPlace(fieldId, place)
+      clearLookupError(fieldId)
+    } catch (error) {
+      showLookupError(fieldId, error.message)
+    } finally {
+      setLookupBusy(null)
+    }
+  }
+
+  /** Enter in a location field searches the typed address right away. */
+  async function searchField(fieldId) {
+    const typed =
+      fieldId === 'start'
+        ? start.text.trim()
+        : (stops.find((stop) => stop.id === fieldId)?.text ?? '').trim()
+    if (!typed) return
+
+    setLookupBusy(fieldId)
+    setChoices(null)
+    try {
+      const candidates = await fetchCandidates(typed, fieldId)
+      applyCandidates(fieldId, candidates, typed)
+    } catch (error) {
+      showLookupError(
+        fieldId,
+        error instanceof FieldLookupError
+          ? error.message
+          : 'We could not look that up right now. Please try again, or type a different place.',
+      )
+    } finally {
+      setLookupBusy(null)
+    }
+  }
+
+  /**
+   * A suggestion may be a name from the OpenStreetMap index (no coordinates yet).
+   * Such a name is sent to the geocoder once, and the geocoder's own coordinates
+   * are used — names come from the index, every coordinate from the geocoder.
+   */
+  async function resolveSuggestion(option) {
+    if (!option?.needsResolve) return option
+
+    const candidates = await fetchCandidates(option.name, 'form')
+    const match =
+      candidates.find((candidate) => candidate.name === option.name) ??
+      candidates.find((candidate) => matchesTypedText(candidate, option.name)) ??
+      (candidates.length === 1 ? candidates[0] : null)
+
+    if (!match || match.needsResolve) {
+      throw new FieldLookupError(
+        'form',
+        `We found “${option.name}” in OpenStreetMap's name list but could not get its coordinates. `
+          + 'Please pick another suggestion or type the full address.',
+      )
+    }
+    return match
+  }
+
+  /**
+   * A real geocoder match was picked from the suggestion list. Its own latitude
+   * and longitude are stored as they are — no second lookup can swap the place.
+   */
+  function selectPlace(fieldId, place) {
+    const text = place.name || place.label
+    if (fieldId === 'start') {
+      setStart({ text, place, source: 'manual' })
+      clearFieldError('start')
+      setGpsError('')
+      setGpsFix(null)
+      setGpsStatus('idle')
+    } else {
+      setStops((current) =>
+        current.map((stop) => (stop.id === fieldId ? { ...stop, text, place } : stop)),
+      )
+      clearFieldError('stops', fieldId)
+    }
+    setChoices(null)
+    setErrors((current) => (current.form ? { ...current, form: '' } : current))
+  }
+
+  /**
+   * Live suggestion lookup for the field. A name-only suggestion cannot be stored
+   * as a place, so it is resolved first; submitting reports its own failures.
+   */
+  const searchCandidates = useCallback(
+    (text) => geocodeRequest(token, text.trim()),
+    [token],
+  )
+
+  /**
+   * Same lookup, but attributes any API failure (not found, outside Davanagere,
+   * service trouble) to the field it came from so the message sits next to it.
+   */
+  async function resolvePlace(text, fieldId) {
+    const typed = text.trim()
+    const candidates = await fetchCandidates(typed, fieldId)
+
+    if (!candidates.length) {
+      throw new FieldLookupError(
+        fieldId,
+        `We couldn't find “${typed}”. Check the spelling or pick a suggestion.`,
+      )
+    }
+
+    if (candidates.length === 1 && !candidates[0].needsResolve && matchesTypedText(candidates[0], typed)) {
+      return candidates[0]
+    }
+
+    setChoices({ fieldId, options: candidates, typed })
+    throw new PlaceChoiceNeeded(fieldId)
+  }
+
+  /* ---------------- GPS ---------------- */
+
+  async function useMyLocation() {
+    // Every press starts a new request and invalidates any earlier one, so a slow
+    // callback from a previous press can never write an old position into the form.
+    const requestId = gpsRequest.current + 1
+    gpsRequest.current = requestId
+    stopGpsWatch()
+
+    setGpsStatus('locating')
+    setGpsError('')
+    setGpsFix(null)
+    setChoices(null)
+    // Drop the previously confirmed place (and its coordinates). An earlier GPS
+    // address is cleared as well, so a failed request cannot leave the old GPS
+    // location in the field to be reused. Manual typing is left alone.
+    setStart((current) => ({
+      text: current.source === 'gps' ? '' : current.text,
+      place: null,
+      source: current.source === 'manual' ? 'manual' : null,
+    }))
+
+    if (!navigator.geolocation) {
+      setGpsStatus('error')
+      setGpsError('This browser cannot share a location. Please type the starting location.')
+      return
+    }
+
+    // Ask the browser what it already knows about permission, so a blocked site
+    // gets an explanation instead of a prompt that can never appear.
+    try {
+      const permission = await navigator.permissions?.query?.({ name: 'geolocation' })
+      if (gpsRequest.current !== requestId) return
+      if (permission?.state === 'denied') {
+        gpsRequest.current += 1
+        setGpsStatus('denied')
+        setGpsError(
+          'Location permission is blocked for this site. Open the padlock (or site settings) in the address bar, allow Location, then press the button again — or type the starting location manually.',
+        )
+        return
+      }
+    } catch {
+      // Some browsers do not support querying geolocation permission; just ask.
+    }
+
+    if (gpsRequest.current !== requestId) return
+
+    // Some browsers leave the call pending while a permission prompt is open,
+    // so the button must not stay on "Finding you…" forever.
+    const watchdog = window.setTimeout(() => {
+      if (gpsRequest.current !== requestId) return
+      gpsRequest.current += 1
+      stopGpsWatch()
+      setGpsStatus('error')
+      setGpsError('Getting your location took too long. Please try again or type it manually.')
+    }, 25000)
+
+    // Only the newest fix may write the address. A slow, coarse lookup must not
+    // overwrite the result of a newer, more precise fix.
+    let commitSeq = 0
+    const MAX_FIX_AGE_MS = 30000
+
+    /** Stores one device position: coordinates first, then its map name. */
+    async function commit(position) {
+      if (gpsRequest.current !== requestId) return
+      const seq = commitSeq + 1
+      commitSeq = seq
+
+      // Always this request's own coordinates, never a saved or default point.
+      const lat = Number(position.coords.latitude.toFixed(6))
+      const lon = Number(position.coords.longitude.toFixed(6))
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+        setGpsStatus('error')
+        setGpsError('Your device returned an invalid position. Please try again or type the starting location manually.')
+        return
+      }
+      const accuracy = Math.max(1, Math.round(position.coords.accuracy || 0))
+      const fixTime = Number(position.timestamp)
+      const ageMs = Number.isFinite(fixTime) ? Math.max(0, Date.now() - fixTime) : 0
+
+      // maximumAge: 0 asks the browser for a fresh fix, but some platforms can
+      // still hand back an old cached position. A stale reading is never used.
+      if (ageMs > MAX_FIX_AGE_MS) {
+        stopGpsWatch()
+        setGpsFix(null)
+        setGpsStatus('error')
+        setGpsError(
+          'Your browser returned an old position, so it was not used. Press the button again to get a fresh fix, or type the starting location manually.',
+        )
+        return
+      }
+
+      setGpsFix({ lat, lon, accuracy, ageMs, at: Date.now() })
+
+      try {
+        const place = await reverseGeocodeRequest(token, { lat, lon })
+        if (gpsRequest.current !== requestId || seq !== commitSeq) return
+        // Name it from the fresh coordinates, and keep those exact coordinates
+        // for the route (not a nearby geocoder point).
+        setStart({
+          text: place.label,
+          place: { ...place, lat, lon, accuracy },
+          source: 'gps',
+        })
+        setGpsStatus('ready')
+        setGpsError('')
+        clearFieldError('start')
+      } catch (error) {
+        if (gpsRequest.current !== requestId || seq !== commitSeq) return
+        // The coordinates are still the device's own, so the route stays usable
+        // even when OpenStreetMap cannot name the spot. Show the locality name
+        // only if there is one, plus the exact coordinates — never a guessed street.
+        const label = `My location (${lat.toFixed(5)}, ${lon.toFixed(5)})`
+        setStart({
+          text: label,
+          place: { name: 'My location', label, lat, lon, accuracy, inArea: true },
+          source: 'gps',
+        })
+        setGpsStatus('ready')
+        setGpsError(
+          error instanceof ApiError
+            ? `${error.message} The route still uses your device's coordinates.`
+            : 'Your position was found but its address could not be read, so the coordinates are shown instead.',
+        )
+        clearFieldError('start')
+      }
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        if (gpsRequest.current !== requestId) return
+        window.clearTimeout(watchdog)
+        commit(position)
+
+        // A first fix from Wi-Fi or a phone mast can be hundreds of metres
+        // off. Where the browser can do better, listen briefly for the GPS fix
+        // that follows and take it when it is meaningfully more precise, so
+        // both the address and the route use the best reading.
+        if ((position.coords.accuracy || 0) <= 75 || gpsRequest.current !== requestId) return
+
+        setGpsStatus('refining')
+        let refined = false
+        gpsWatch.current = navigator.geolocation.watchPosition(
+          (better) => {
+            if (gpsRequest.current !== requestId || refined) {
+              stopGpsWatch()
+              return
+            }
+            if ((better.coords.accuracy || Infinity) + 5 >= (position.coords.accuracy || Infinity))
+              return
+            refined = true
+            stopGpsWatch()
+            commit(better)
+          },
+          () => stopGpsWatch(),
+          { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 },
+        )
+        gpsRefineTimer.current = window.setTimeout(() => {
+          stopGpsWatch()
+          if (gpsRequest.current === requestId) setGpsStatus('ready')
+        }, 12000)
+      },
+      (error) => {
+        if (gpsRequest.current !== requestId) return
+        window.clearTimeout(watchdog)
+        stopGpsWatch()
+        const messages = {
+          1: 'Location permission was denied. Allow location for this site in your browser settings, or type the starting location manually.',
+          2: 'Your device could not determine a location right now. Check that location services are switched on, or type the starting location manually.',
+          3: 'Getting your location took too long. Try again from a spot with a clearer sky view, or type the starting location manually.',
+        }
+        // No old GPS location is kept or shown after a failed request. Text the
+        // user typed manually stays in the field.
+        setGpsFix(null)
+        setStart((current) =>
+          current.source === 'manual'
+            ? { ...current, place: null }
+            : { text: '', place: null, source: null },
+        )
+        setGpsStatus(error.code === 1 ? 'denied' : 'error')
+        setGpsError(
+          messages[error.code] ??
+            'We could not get your location. Please type the starting location manually.',
+        )
+      },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 },
+    )
+  }
+
+  /* ---------------- continue ---------------- */
+
+  function validate() {
+    const stopErrors = {}
+    const metaErrors = {}
+    stops.forEach((stop, index) => {
+      if (!stop.text.trim()) stopErrors[stop.id] = `Destination ${index + 1} is required.`
+      // Priority is optional: None, High, Medium and Low are all valid.
+      const priorityOk =
+        stop.priority === null ||
+        stop.priority === undefined ||
+        stop.priority === '' ||
+        PRIORITY_VALUES.includes(stop.priority)
+      const durationOk = DELIVERY_DURATIONS.includes(Number(stop.deliveryMinutes))
+      if (!priorityOk) {
+        metaErrors[stop.id] = `Destination ${index + 1}: choose High, Medium, Low or None priority.`
+      } else if (!durationOk) {
+        metaErrors[stop.id] = `Destination ${index + 1}: choose a valid delivery duration.`
       }
     })
 
+    const nameError = driver.name.trim() ? '' : 'Delivery person name is required.'
+    const startError = start.text.trim() ? '' : 'Starting location is required.'
+    // Walking needs no fuel. Motor vehicles must have the user's own values.
+    const vehicleError = vehicleProblem(vehicle)
+    const hasFieldError = Boolean(
+      nameError ||
+        startError ||
+        Object.keys(stopErrors).length ||
+        Object.keys(metaErrors).length ||
+        vehicleError,
+    )
+    const formError =
+      stops.length === 0
+        ? 'Add at least one destination before continuing.'
+        : hasFieldError
+          ? 'Please complete the highlighted fields before continuing.'
+          : ''
+
     const nextErrors = {
-      name: person.name.trim() ? '' : EMPTY_NAME_ERROR,
-      start: start.trim() ? '' : EMPTY_START_ERROR,
-      destinations: destinationErrors,
-      form:
-        destinations.length === 0 ? 'Add at least one destination before continuing.' : '',
+      name: nameError,
+      start: startError,
+      stops: stopErrors,
+      meta: metaErrors,
+      vehicle: vehicleError,
+      form: formError,
     }
 
     setErrors(nextErrors)
 
-    if (nextErrors.name) {
-      document.getElementById('planner-person-name')?.focus()
-      return
+    if (nameError) {
+      revealError('#driver-name')
+      return false
     }
-
-    if (nextErrors.start) {
-      document.getElementById('planner-start-input')?.focus()
-      return
+    if (startError) {
+      revealError('#start-input')
+      return false
     }
-
-    const firstMissing = destinations.find((destination) => destinationErrors[destination.id])
+    if (stops.length === 0) {
+      revealError('.planner__add')
+      return false
+    }
+    const firstMissing = stops.find((stop) => stopErrors[stop.id])
     if (firstMissing) {
-      document.getElementById(`${firstMissing.id}-input`)?.focus()
-      return
+      revealError(`#${firstMissing.id}-input`)
+      return false
     }
-
-    if (nextErrors.form) {
-      addButtonRef.current?.focus()
-      return
+    const firstBadMeta = stops.find((stop) => metaErrors[stop.id])
+    if (firstBadMeta) {
+      const priorityOk =
+        firstBadMeta.priority === null ||
+        firstBadMeta.priority === undefined ||
+        firstBadMeta.priority === '' ||
+        PRIORITY_VALUES.includes(firstBadMeta.priority)
+      revealError(
+        priorityOk
+          ? `#${firstBadMeta.id}-duration button`
+          : `#${firstBadMeta.id}-priority button`,
+      )
+      return false
     }
-
-    setConfirmed({
-      person: person.name.trim(),
-      start: start.trim(),
-      stops: destinations.map((destination) => destination.value.trim()),
-    })
+    if (vehicleError) {
+      revealError('.mode-picker__error')
+      return false
+    }
+    if (formError) {
+      revealError('.planner__add')
+      return false
+    }
+    return true
   }
 
-  const stopLabel = destinations.length === 1 ? 'destination' : 'destinations'
+  async function handleContinue(event) {
+    event.preventDefault()
+    if (submittingRef.current || busy) return
+    if (!validate()) return
+
+    submittingRef.current = true
+    setBusy(true)
+    setProgress('Checking your locations…')
+    setErrors((current) => ({ ...current, form: '' }))
+
+    try {
+      let startPlace = start.place
+      if (!startPlace) {
+        setProgress(`Looking up “${start.text.trim()}”…`)
+        startPlace = await resolvePlace(start.text, 'start')
+        setStart((current) => ({ ...current, place: startPlace, source: 'manual' }))
+      }
+
+      const stopPlaces = []
+      for (let index = 0; index < stops.length; index += 1) {
+        const stop = stops[index]
+        if (stop.place) {
+          stopPlaces.push(stop.place)
+          continue
+        }
+        setProgress(
+          `Looking up “${stop.text.trim()}” (${index + 2} of ${stops.length + 1})…`,
+        )
+        const place = await resolvePlace(stop.text, stop.id)
+        stopPlaces.push(place)
+        setStops((current) =>
+          current.map((item) => (item.id === stop.id ? { ...item, place } : item)),
+        )
+      }
+
+      setProgress(
+        `Calculating the ${modeDetails(vehicle.mode).label.toLowerCase()} road route…`,
+      )
+      const route = await routeRequest(
+        token,
+        [startPlace, ...stopPlaces].map((place) => ({ lat: place.lat, lon: place.lon })),
+        vehicle.mode,
+      )
+
+      const plan = {
+        route,
+        points: [
+          {
+            key: 'start',
+            kind: 'start',
+            order: 0,
+            // `name` is what the user asked for; `label` is the exact place the
+            // geocoder resolved, kept for the map tooltip and stop details.
+            name: start.text.trim(),
+            label: startPlace.label,
+            lat: startPlace.lat,
+            lon: startPlace.lon,
+          },
+          ...stopPlaces.map((place, index) => ({
+            key: stops[index].id,
+            kind: 'stop',
+            order: index + 1,
+            name: stops[index].text.trim(),
+            label: place.label,
+            lat: place.lat,
+            lon: place.lon,
+            // Delivery constraints passed to the optimizer and route screen.
+            priority: stops[index].priority,
+            deliveryMinutes: Number(stops[index].deliveryMinutes),
+          })),
+        ],
+        driver: { name: driver.name.trim(), contact: driver.contact.trim() },
+        vehicle,
+        area: AREA_NAME,
+        savedAt: Date.now(),
+      }
+
+      saveRoutePlan(plan)
+      navigate('/planner/route', { state: plan })
+    } catch (error) {
+      if (error instanceof PlaceChoiceNeeded) {
+        setErrors((current) => ({
+          ...current,
+          form: 'We found more than one matching place. Choose the right one under the highlighted location field, then press Continue again.',
+        }))
+        revealError(error.field === 'start' ? '#start-input' : `#${error.field}-input`)
+        setBusy(false)
+        setProgress('')
+        return
+      }
+      if (error instanceof FieldLookupError) {
+        if (error.field === 'start') setFieldError('start', error.message)
+        else setFieldError('stops', error.message, error.field)
+        revealError(error.field === 'start' ? '#start-input' : `#${error.field}-input`)
+      } else {
+        setErrors((current) => ({
+          ...current,
+          form:
+            error instanceof ApiError
+              ? error.message
+              : 'We could not calculate the route right now. Please try again.',
+        }))
+        revealError('.planner__form-error')
+      }
+      setBusy(false)
+      setProgress('')
+    } finally {
+      submittingRef.current = false
+    }
+  }
+
+  const stopNames = stops.map((stop) => stop.text.trim())
+  const filledStops = stopNames.filter(Boolean)
 
   return (
-    <div className="planner">
-      <aside className="planner__sidebar">
-        <Link className="planner__brand" to="/dashboard" aria-label="Intelligent Route Finder dashboard">
-          <Logo />
-        </Link>
-
-        <nav className="planner__nav" aria-label="Main navigation">
-          <Link className="planner__nav-item" to="/dashboard">
-            <DashboardIcon />
-            <span>Dashboard</span>
-          </Link>
-          <Link className="planner__nav-item planner__nav-item--active" to="/planner" aria-current="page">
-            <RouteIcon />
-            <span>Plan a Journey</span>
-          </Link>
-          <Link className="planner__nav-item" to="/profile">
-            <UserIcon />
-            <span>Profile</span>
-          </Link>
-          <button type="button" className="planner__nav-item planner__nav-item--soon" disabled>
-            <StackIcon />
-            <span>My Routes</span>
-            <span className="planner__nav-tag">Soon</span>
-          </button>
-          <button type="button" className="planner__nav-item" onClick={signOut}>
-            <LogoutIcon />
-            <span>Logout</span>
-          </button>
-        </nav>
-
-        <div className="planner__side-foot">
-          <SidebarArt />
-          <p className="planner__tagline">Plan Smart. Deliver Faster.</p>
-        </div>
-      </aside>
-
-      <div className="planner__body">
-        <header className="planner__topbar">
-          <p className="planner__topbar-label">
-            <span className="planner__topbar-dot" aria-hidden="true" />
-            Delivery operations
-          </p>
-
-          <div className="planner__account">
-            <span className="planner__account-icon" aria-hidden="true">
-              {initial}
+    <AppShell active="planner">
+      <div className="planner">
+        <header className="planner__intro">
+          <div className="planner__intro-row">
+            <span className="planner__intro-art" aria-hidden="true">
+              <svg viewBox="0 0 96 52" fill="none">
+                <path
+                  d="M14 44c8-15 20-22 34-18 12 3 12 12 24 8 6-2 10-7 12-12"
+                  stroke="#f0a12b"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  strokeDasharray="2 6"
+                />
+                <path d="M14 6c-6 0-10 4.8-10 10.5C4 23.5 14 34 14 34s10-10.5 10-17.5C24 10.8 20 6 14 6Z" fill="#f28c18" stroke="#fff7e6" strokeWidth="1.6" />
+                <circle cx="14" cy="16.5" r="3.6" fill="#fff7e6" />
+                <path d="M60 4c-6 0-10 4.8-10 10.5C50 21.5 60 32 60 32s10-10.5 10-17.5C70 8.8 66 4 60 4Z" fill="#f28c18" stroke="#fff7e6" strokeWidth="1.6" />
+                <circle cx="60" cy="14.5" r="3.6" fill="#fff7e6" />
+                <path d="M84 20c-4.4 0-7.5 3.5-7.5 7.7 0 5.1 7.5 12.8 7.5 12.8s7.5-7.7 7.5-12.8c0-4.2-3.1-7.7-7.5-7.7Z" fill="#e87516" stroke="#fff7e6" strokeWidth="1.4" />
+                <circle cx="84" cy="27.5" r="2.7" fill="#fff7e6" />
+              </svg>
             </span>
-            <span className="planner__account-copy">
-              <span className="planner__account-greeting">
-                Hello{firstName ? `, ${firstName}` : ''}!
-              </span>
-              <span className="planner__account-email">{user?.email}</span>
-            </span>
+            <div className="planner__intro-copy">
+              <h1 className="planner__heading">Build Your Route</h1>
+              <p className="planner__lede">
+                Plan your delivery route smartly and reach all destinations efficiently!
+              </p>
+            </div>
+            <label className="planner__voice-lang">
+              <span>Voice language</span>
+              <select
+                value={voiceLang}
+                onChange={(event) => setVoiceLang(event.target.value)}
+                aria-label="Voice input language"
+              >
+                <option value="en-IN">English</option>
+                <option value="kn-IN">ಕನ್ನಡ (Kannada)</option>
+                <option value="hi-IN">हिंदी (Hindi)</option>
+              </select>
+            </label>
           </div>
         </header>
 
-        <main className="planner__main">
-          <section className="planner__hero" aria-labelledby="planner-title">
-            <div className="planner__hero-copy">
-              <h1 className="planner__title" id="planner-title">
-                Plan Your <span className="planner__title-accent">Journey</span>
-              </h1>
-              <p className="planner__subtitle">
-                Plan deliveries across multiple locations with ease.
-              </p>
-              <p className="planner__hero-note">
-                Add a driver, set the starting point and list every stop in the order you
-                want to visit them.
-              </p>
-            </div>
-
-            <div className="planner__hero-visual">
-              <JourneyArt />
-            </div>
-          </section>
-
-          <form className="planner__form" onSubmit={handleSubmit} noValidate>
-            <section className="planner__card" aria-labelledby="person-title">
-              <header className="planner__card-head">
-                <span className="planner__head-icon" aria-hidden="true">
-                  <UserIcon />
-                </span>
-                <div className="planner__head-copy">
-                  <h2 className="planner__card-title" id="person-title">
-                    Delivery Person Details
-                  </h2>
-                  <p className="planner__card-sub">
-                    Who is carrying this route today?
-                  </p>
-                </div>
-              </header>
-
-              <div className="planner__person-grid">
-                <FormField
-                  id="planner-person-name"
-                  label={
-                    <span>
-                      Delivery Person Name <span className="planner__req">*</span>
-                    </span>
-                  }
-                  name="personName"
-                  placeholder="e.g. Alex Morgan"
-                  autoComplete="off"
-                  icon={<UserIcon />}
-                  aria-required="true"
-                  value={person.name}
-                  onChange={(event) => updatePerson('name', event.target.value)}
-                  error={errors.name}
-                />
-
-                <div className="field">
-                  <div className="field__head">
-                    <label className="field__label" htmlFor="planner-person-gender">
-                      Gender <span className="planner__opt">(Optional)</span>
-                    </label>
-                  </div>
-                  <div className="field__control">
-                    <select
-                      id="planner-person-gender"
-                      name="personGender"
-                      className="field__input planner__select"
-                      value={person.gender}
-                      onChange={(event) => updatePerson('gender', event.target.value)}
-                    >
-                      <option value="">Select gender</option>
-                      <option value="male">Male</option>
-                      <option value="female">Female</option>
-                      <option value="other">Other</option>
-                      <option value="undisclosed">Prefer not to say</option>
-                    </select>
-                    <span className="planner__select-caret" aria-hidden="true">
-                      <ChevronIcon />
-                    </span>
-                  </div>
-                </div>
-
-                <FormField
-                  id="planner-person-contact"
-                  label={
-                    <span>
-                      Contact Number <span className="planner__opt">(Optional)</span>
-                    </span>
-                  }
-                  type="tel"
-                  name="personContact"
-                  placeholder="e.g. +1 555 018 2244"
-                  autoComplete="tel"
-                  icon={<PhoneIcon />}
-                  value={person.contact}
-                  onChange={(event) => updatePerson('contact', event.target.value)}
-                />
+        <div className="planner__grid">
+          <form className="planner__card" onSubmit={handleContinue} noValidate>
+            <section className="planner__driver" aria-labelledby="driver-title">
+              <div className="planner__driver-avatar" aria-hidden="true">
+                <DriverAvatar />
               </div>
-
-              <p className="planner__profile-note">
-                Prefilled from your profile. Changes here apply to this trip only —{' '}
-                <Link to="/profile">edit profile</Link>.
-              </p>
-            </section>
-
-            <section className="planner__card planner__card--journey" aria-labelledby="journey-title">
-              <header className="planner__card-head planner__card-head--gold">
-                <span className="planner__head-icon planner__head-icon--dark" aria-hidden="true">
-                  <RouteIcon />
-                </span>
-                <div className="planner__head-copy">
-                  <h2 className="planner__card-title" id="journey-title">
-                    Journey Details
-                  </h2>
-                  <p className="planner__card-sub planner__card-sub--dark">
-                    Starting location and every delivery stop.
-                  </p>
-                </div>
-                <span className="planner__badge" aria-live="polite">
-                  <strong>{destinations.length}</strong>
-                  <span>Total {stopLabel}</span>
-                </span>
-              </header>
-
-              <div className="planner__card-body">
-                {errors.form && (
-                  <p className="planner__form-error" role="alert">
-                    {errors.form}
-                  </p>
-                )}
-
-                <div className="planner__start">
-                  <FormField
-                    id="planner-start-input"
-                    label={
-                      <span>
-                        Starting Location <span className="planner__req">*</span>
-                      </span>
-                    }
-                    name="start"
-                    placeholder="e.g. Central Depot, 4th Avenue"
-                    autoComplete="off"
-                    icon={<StartPinIcon />}
-                    aria-required="true"
-                    value={start}
-                    onChange={(event) => updateStart(event.target.value)}
-                    error={errors.start}
-                  />
-                </div>
-
-                <ul className="planner__stops">
-                  {destinations.map((destination, index) => (
-                    <li className="planner__stop" key={destination.id}>
-                      <span className="planner__stop-num" aria-hidden="true">
-                        {index + 1}
-                      </span>
-                      <FormField
-                        id={`${destination.id}-input`}
-                        label={
-                          <span>
-                            Destination {index + 1} <span className="planner__req">*</span>
-                          </span>
-                        }
-                        name={`destination-${index + 1}`}
-                        placeholder="e.g. Harbour Point Market"
-                        autoComplete="off"
-                        icon={<PinIcon />}
-                        aria-required="true"
-                        value={destination.value}
+              <div className="planner__driver-main">
+                <h2 className="planner__driver-title" id="driver-title">
+                  Delivery Person
+                </h2>
+                <div className="planner__driver-fields">
+                  <label className="planner__mini-field">
+                    <span className="planner__mini-label">Name</span>
+                    <span className="planner__mini-control">
+                      <UserIcon />
+                      <input
+                        id="driver-name"
+                        className={`planner__mini-input${errors.name ? ' planner__mini-input--error' : ''}`}
+                        type="text"
+                        value={driver.name}
+                        placeholder="Driver name"
+                        autoComplete="name"
+                        onChange={(event) => {
+                          setDriver((current) => ({ ...current, name: event.target.value }))
+                          clearFieldError('name')
+                        }}
+                      />
+                    </span>
+                  </label>
+                  <label className="planner__mini-field">
+                    <span className="planner__mini-label">Contact</span>
+                    <span className="planner__mini-control">
+                      <PhoneIcon />
+                      <input
+                        className="planner__mini-input"
+                        type="tel"
+                        value={driver.contact}
+                        placeholder="Phone number"
+                        autoComplete="tel"
                         onChange={(event) =>
-                          updateDestination(destination.id, event.target.value)
-                        }
-                        error={errors.destinations[destination.id]}
-                        action={
-                          <button
-                            type="button"
-                            className="planner__remove"
-                            onClick={() => removeDestination(destination.id)}
-                            aria-label={`Remove destination ${index + 1}`}
-                          >
-                            <TrashIcon />
-                            Remove
-                          </button>
+                          setDriver((current) => ({ ...current, contact: event.target.value }))
                         }
                       />
-                    </li>
-                  ))}
-                </ul>
-
-                {destinations.length === 0 && (
-                  <p className="planner__empty">
-                    No destinations added yet. Use “Add Destination” to enter your first
-                    stop.
-                  </p>
-                )}
-
-                <div className="planner__add-row">
-                  <button
-                    type="button"
-                    className="planner__add"
-                    onClick={addDestination}
-                    ref={addButtonRef}
-                  >
-                    <PlusIcon />
-                    Add Destination
-                  </button>
-                  <span className="planner__add-hint">
-                    Stops keep the order you add them in.
-                  </span>
-                </div>
-
-                <div className="planner__actions">
-                  <p className="planner__total">
-                    <strong>{destinations.length}</strong> {stopLabel} in this journey
-                  </p>
-
-                  <div className="planner__buttons">
-                    <button type="button" className="planner__clear" onClick={clearAll}>
-                      Clear All
-                    </button>
-                    <button type="submit" className="planner__continue">
-                      Continue
-                      <ArrowIcon />
-                    </button>
-                  </div>
-                </div>
-
-                {confirmed && (
-                  <div className="planner__confirm" role="status">
-                    <span className="planner__confirm-icon" aria-hidden="true">
-                      <CheckIcon />
                     </span>
-                    <div className="planner__confirm-copy">
-                      <h3>Journey details confirmed</h3>
-                      <p>
-                        <strong>{confirmed.person}</strong> will start at{' '}
-                        <strong>{confirmed.start}</strong> with{' '}
-                        <strong>
-                          {confirmed.stops.length}{' '}
-                          {confirmed.stops.length === 1 ? 'destination' : 'destinations'}
-                        </strong>
-                        . Route calculation and optimisation arrive in the next milestone.
-                      </p>
-                      <button
-                        type="button"
-                        className="planner__confirm-edit"
-                        onClick={() => setConfirmed(null)}
-                      >
-                        Edit journey details
-                      </button>
-                    </div>
-                  </div>
+                  </label>
+                </div>
+                {errors.name && (
+                  <p className="planner__mini-error" role="alert">
+                    {errors.name}
+                  </p>
                 )}
               </div>
             </section>
+
+            <TravelModePicker
+              value={vehicle}
+              onChange={(patch) => {
+                setVehicle((current) => normaliseVehicle({ ...current, ...patch }))
+                setErrors((current) =>
+                  current.vehicle ? { ...current, vehicle: '' } : current,
+                )
+              }}
+              error={errors.vehicle}
+            />
+
+            <section className="planner__start-location" aria-label="Starting location">
+              <LocationField
+                id="start-input"
+                label={
+                  <span className="planner__field-label">
+                    <PinIcon /> Starting Location <span className="planner__req">*</span>
+                  </span>
+                }
+                value={start.text}
+                place={start.place}
+                error={errors.start}
+                icon={<PinIcon />}
+                tone="start"
+                placeholder="Enter starting location (e.g. Davangere Railway Station)"
+                onChange={updateStart}
+                onSearch={searchCandidates}
+                onSelect={(place) => pickSuggestion('start', place)}
+                onSubmit={() => searchField('start')}
+                busy={lookupBusy === 'start'}
+                hint="Type a locality or address, or press the microphone to speak."
+                matchOptions={choices?.fieldId === 'start' ? choices.options : null}
+                onChooseOption={chooseCandidate}
+                voiceListening={voice.listeningTarget === 'start'}
+                onVoiceToggle={() => voice.toggle('start')}
+                voiceInterim={voice.listeningTarget === 'start' ? voice.interim : ''}
+                voiceError={voice.error?.target === 'start' ? voice.error.message : ''}
+                voiceName="starting location"
+              />
+
+              <div className="planner__gps-row">
+                <button
+                  type="button"
+                  className="planner__gps"
+                  onClick={useMyLocation}
+                  disabled={gpsStatus === 'locating' || gpsStatus === 'refining' || busy}
+                >
+                  {gpsStatus === 'locating' || gpsStatus === 'refining' ? (
+                    <span className="planner__gps-spinner" aria-hidden="true" />
+                  ) : (
+                    <CrosshairIcon />
+                  )}
+                  {gpsStatus === 'locating'
+                    ? 'Finding you…'
+                    : gpsStatus === 'refining'
+                      ? 'Sharpening the fix…'
+                      : 'Use my current location'}
+                </button>
+                <span
+                  className={`planner__gps-note${
+                    gpsStatus !== 'ready'
+                      ? ''
+                      : gpsFix?.accuracy > 100
+                        ? ' planner__gps-note--warn'
+                        : ' planner__gps-note--ready'
+                  }`}
+                >
+                  {gpsStatus === 'locating'
+                    ? 'Asking your device for a brand-new fix — no cached or saved address is used…'
+                    : gpsStatus === 'refining'
+                      ? 'A coarse fix arrived. Improving it from GPS before naming the place…'
+                      : gpsStatus === 'ready' && gpsFix
+                        ? gpsFix.accuracy > 100
+                          ? `Fresh device fix, but only accurate to about ±${gpsFix.accuracy} m at ${gpsFix.lat.toFixed(5)}, ${gpsFix.lon.toFixed(5)} — check the location before continuing, or press the button again to retry.`
+                          : `Fresh device fix, accurate to about ±${gpsFix.accuracy} m at ${gpsFix.lat.toFixed(5)}, ${gpsFix.lon.toFixed(5)}.`
+                        : gpsStatus === 'denied' || gpsStatus === 'error'
+                          ? 'You can type the starting location manually.'
+                          : 'Uses a fresh device fix, named with OpenStreetMap.'}
+                </span>
+              </div>
+
+              {gpsError && (
+                <p className="planner__gps-error" role="alert">
+                  <AlertIcon />
+                  {gpsError}
+                </p>
+              )}
+            </section>
+
+            <section className="planner__stops" aria-labelledby="stops-title">
+              <header className="planner__section-head">
+                <div className="planner__section-title-wrap">
+                  <span className="planner__section-icon" aria-hidden="true">
+                    <FlagIcon />
+                  </span>
+                  <h2 className="planner__section-title" id="stops-title">
+                    Destinations
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  className="planner__add"
+                  onClick={addStop}
+                  ref={addButtonRef}
+                >
+                  <PlusIcon />
+                  Add Destination
+                </button>
+              </header>
+
+              <div className="dest-list">
+                {stops.map((stop, index) => (
+                  <div className="dest-row" key={stop.id}>
+                    <div className="dest-row__main">
+                      <span className="dest-row__num" aria-hidden="true">
+                        {index + 1}
+                      </span>
+
+                      <div className="dest-row__field">
+                        <LocationField
+                          id={`${stop.id}-input`}
+                          label={
+                            <span className="planner__field-label">
+                              Destination {index + 1} <span className="planner__req">*</span>
+                            </span>
+                          }
+                          value={stop.text}
+                          place={stop.place}
+                          error={stopError(stop.id)}
+                          icon={<PinIcon />}
+                          placeholder="Enter destination (e.g. Vinoba Nagar)"
+                          onChange={(text) => updateStop(stop.id, text)}
+                          onSearch={searchCandidates}
+                          onSelect={(place) => pickSuggestion(stop.id, place)}
+                          onSubmit={() => searchField(stop.id)}
+                          busy={lookupBusy === stop.id}
+                          hint="Type a locality or address, or press the microphone to speak."
+                          matchOptions={choices?.fieldId === stop.id ? choices.options : null}
+                          onChooseOption={chooseCandidate}
+                          voiceListening={voice.listeningTarget === stop.id}
+                          onVoiceToggle={() => voice.toggle(stop.id)}
+                          voiceInterim={voice.listeningTarget === stop.id ? voice.interim : ''}
+                          voiceError={voice.error?.target === stop.id ? voice.error.message : ''}
+                          voiceName={`destination ${index + 1}`}
+                        />
+                      </div>
+
+                      <button
+                        type="button"
+                        className="dest-row__remove"
+                        onClick={() => removeStop(stop.id)}
+                        title="Remove destination"
+                        aria-label={`Remove destination ${index + 1}`}
+                      >
+                        <TrashIcon />
+                      </button>
+                    </div>
+
+                    <div className="dest-row__meta">
+                      <div className="stop-meta__field">
+                        <span className="stop-meta__label">Priority (optional)</span>
+                        <PriorityPicker
+                          id={`${stop.id}-priority`}
+                          value={stop.priority}
+                          onChange={(priority) => updateStopMeta(stop.id, { priority })}
+                          label={`Priority for destination ${index + 1}`}
+                        />
+                      </div>
+                      <div className="stop-meta__field">
+                        <span className="stop-meta__label">Delivery Duration</span>
+                        <DurationStepper
+                          id={`${stop.id}-duration`}
+                          value={stop.deliveryMinutes}
+                          onChange={(deliveryMinutes) =>
+                            updateStopMeta(stop.id, { deliveryMinutes })
+                          }
+                          label={`Delivery duration for destination ${index + 1}`}
+                        />
+                      </div>
+                    </div>
+
+                    {errors.meta?.[stop.id] && (
+                      <p className="stop-meta__error" role="alert">
+                        {errors.meta[stop.id]}
+                      </p>
+                    )}
+                  </div>
+                ))}
+
+                {stops.length === 0 && (
+                  <p className="planner__empty">
+                    No destinations yet. Add your first stop to build the route.
+                  </p>
+                )}
+              </div>
+            </section>
+
+            {errors.form && (
+              <p className="planner__form-error" role="alert" tabIndex={-1}>
+                <AlertIcon />
+                {errors.form}
+              </p>
+            )}
+
+            <footer className="planner__footer">
+              {busy && progress && (
+                <p className="planner__progress" role="status">
+                  <span className="planner__btn-spinner" aria-hidden="true" />
+                  {progress}
+                </p>
+              )}
+              <div className="planner__footer-meta">
+                <p className="planner__footer-line">
+                  <RoadIcon />
+                  {filledStops.length
+                    ? `${filledStops.length + 1} points · road route calculated after Continue`
+                    : 'Add a start and at least one stop'}
+                </p>
+                <p className="planner__footer-note">
+                  <ClockIcon />
+                  Travel time is a free-flow estimate — not live traffic.
+                </p>
+              </div>
+
+              <div className="planner__footer-actions">
+                <button type="button" className="planner__ghost" onClick={resetAll} disabled={busy}>
+                  Clear
+                </button>
+                <button
+                  type="submit"
+                  className="planner__continue"
+                  disabled={busy}
+                  aria-busy={busy}
+                >
+                  {busy ? (
+                    <>
+                      <span className="planner__btn-spinner" aria-hidden="true" />
+                      Building route…
+                    </>
+                  ) : (
+                    <>
+                      Continue to Optimize Route
+                      <ArrowIcon />
+                    </>
+                  )}
+                </button>
+              </div>
+            </footer>
           </form>
 
-          <section className="planner__summary" aria-labelledby="summary-title">
-            <div className="planner__summary-copy">
-              <h2 className="planner__summary-title" id="summary-title">
-                Journey Summary
+          <div className="planner__preview">
+            <div className="planner__preview-copy">
+              <p className="planner__preview-kicker">Smart delivery planning</p>
+              <h2 className="planner__preview-title">
+                Smarter Routes,
+                <br />
+                <span>Happier Deliveries!</span>
               </h2>
-              <p className="planner__summary-sub">
-                A quick look at the route you have put together.
-              </p>
-
-              <dl className="planner__summary-grid">
-                <div className="planner__summary-item">
-                  <dt>Delivery Person Name</dt>
-                  <dd className={person.name.trim() ? '' : 'planner__summary-value--muted'}>
-                    {person.name.trim() || 'Not set yet'}
-                  </dd>
-                </div>
-                <div className="planner__summary-item">
-                  <dt>Starting Location</dt>
-                  <dd className={start.trim() ? '' : 'planner__summary-value--muted'}>
-                    {start.trim() || 'Not set yet'}
-                  </dd>
-                </div>
-                <div className="planner__summary-item">
-                  <dt>Total Destinations</dt>
-                  <dd>
-                    <span className="planner__summary-count">{destinations.length}</span>
-                    <span className="planner__summary-unit">{stopLabel}</span>
-                  </dd>
-                </div>
-              </dl>
             </div>
 
-            <SummaryArt />
-          </section>
-        </main>
+            <JourneyIllustration />
+
+            <ul className="planner__facts">
+              <li>
+                <span className="planner__fact-icon" aria-hidden="true">
+                  <CheckIcon />
+                </span>
+                Real OpenStreetMap places, never guessed coordinates.
+              </li>
+              <li>
+                <span className="planner__fact-icon" aria-hidden="true">
+                  <CheckIcon />
+                </span>
+                The map opens on its own screen after Continue.
+              </li>
+            </ul>
+          </div>
+        </div>
       </div>
-    </div>
+    </AppShell>
   )
 }
