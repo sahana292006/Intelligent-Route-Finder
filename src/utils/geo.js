@@ -120,6 +120,40 @@ export function distanceAlongPolyline(point, line) {
   return bestAlong
 }
 
+/**
+ * Closest point on a route line to `point`, for choosing a road stretch on the
+ * map. Returns the snapped coordinate and its distance in metres.
+ */
+export function snapToPolyline(point, line) {
+  if (!point || !Array.isArray(line) || line.length === 0) return null
+  if (line.length === 1) {
+    return { lat: line[0].lat, lon: line[0].lon, distance: metresBetween(point, line[0]) }
+  }
+
+  let best = null
+  for (let index = 0; index < line.length - 1; index += 1) {
+    const from = line[index]
+    const to = line[index + 1]
+    const [ax, ay] = toMetres(from, point)
+    const [bx, by] = toMetres(to, point)
+    const dx = bx - ax
+    const dy = by - ay
+    const lengthSq = dx * dx + dy * dy
+    const t = lengthSq === 0 ? 0 : Math.max(0, Math.min(1, (-ax * dx - ay * dy) / lengthSq))
+    const x = ax + t * dx
+    const y = ay + t * dy
+    const distance = Math.hypot(x, y)
+    if (!best || distance < best.distance) {
+      best = {
+        lat: from.lat + (to.lat - from.lat) * t,
+        lon: from.lon + (to.lon - from.lon) * t,
+        distance,
+      }
+    }
+  }
+  return best ? { lat: best.lat, lon: best.lon, distance: best.distance } : null
+}
+
 /** Moves a point `metres` along `heading` (radians, clockwise from north). */
 export function offsetPoint(point, heading, metres) {
   if (!point || !Number.isFinite(metres)) return point

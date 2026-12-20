@@ -33,12 +33,50 @@ const MARKER_GAP = 30
 
 const ROUTE_SOURCE = 'planned-route'
 const ROUTE_LAYER = 'planned-route-line'
+const ZONE_SOURCE = 'condition-zone'
+const ZONE_FILL_LAYER = 'condition-zone-fill'
+const ZONE_LINE_LAYER = 'condition-zone-line'
+const TRAFFIC_SOURCE = 'live-traffic'
+const TRAFFIC_LAYER = 'live-traffic-points'
 const NO_DONE = []
 
 const EMPTY_ROUTE = {
   type: 'Feature',
   properties: {},
   geometry: { type: 'LineString', coordinates: [] },
+}
+
+const EMPTY_ZONE = {
+  type: 'Feature',
+  properties: {},
+  geometry: { type: 'Polygon', coordinates: [] },
+}
+
+const EMPTY_TRAFFIC = {
+  type: 'FeatureCollection',
+  features: [],
+}
+
+/** A small geographic circle around the simulated road stretch. */
+function zoneFeature(condition) {
+  const lat = Number(condition?.lat)
+  const lon = Number(condition?.lon)
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return EMPTY_ZONE
+  const radius = Math.max(20, Math.min(1200, Number(condition.radiusMeters) || 100))
+  const ring = []
+  const points = 48
+  for (let i = 0; i <= points; i += 1) {
+    const angle = (i / points) * Math.PI * 2
+    const dLat = (radius * Math.cos(angle)) / 111320
+    const dLon =
+      (radius * Math.sin(angle)) / (111320 * Math.cos((lat * Math.PI) / 180) || 1)
+    ring.push([lon + dLon, lat + dLat])
+  }
+  return {
+    type: 'Feature',
+    properties: { closed: Boolean(condition.closed) },
+    geometry: { type: 'Polygon', coordinates: [ring] },
+  }
 }
 
 /** One marker per place, so a repeated location never stacks two pins. */
@@ -152,7 +190,16 @@ function popupContent(point) {
   return wrap
 }
 
-export default function RouteMap({ route, focus = null, live = null, done = NO_DONE }) {
+export default function RouteMap({
+  route,
+  focus = null,
+  live = null,
+  done = NO_DONE,
+  condition = null,
+  traffic = [],
+  picking = false,
+  onPick = null,
+}) {
   const containerRef = useRef(null)
   const mapRef = useRef(null)
   const markersRef = useRef([])
@@ -160,11 +207,16 @@ export default function RouteMap({ route, focus = null, live = null, done = NO_D
   const liveMarkerRef = useRef(null)
   // Latest live data, read when the marker is created.
   const latestLive = useRef(live)
+  const latestOnPick = useRef(onPick)
   const [loaded, setLoaded] = useState(false)
 
   useEffect(() => {
     latestLive.current = live
   }, [live])
+
+  useEffect(() => {
+    latestOnPick.current = onPick
+  }, [onPick])
 
   const points = useMemo(() => route?.points ?? [], [route])
   const geometry = useMemo(() => route?.geometry ?? [], [route])
@@ -204,6 +256,50 @@ export default function RouteMap({ route, focus = null, live = null, done = NO_D
           source: ROUTE_SOURCE,
           layout: { 'line-cap': 'round', 'line-join': 'round' },
           paint: { 'line-color': '#e87516', 'line-width': 6 },
+        })
+      }
+      if (!map.getSource(ZONE_SOURCE)) {
+        map.addSource(ZONE_SOURCE, { type: 'geojson', data: EMPTY_ZONE })
+        map.addLayer({
+          id: ZONE_FILL_LAYER,
+          type: 'fill',
+          source: ZONE_SOURCE,
+          paint: {
+            'fill-color': ['case', ['==', ['get', 'closed'], true], '#c0391b', '#f59e0b'],
+            'fill-opacity': 0.18,
+          },
+        })
+        map.addLayer({
+          id: ZONE_LINE_LAYER,
+          type: 'line',
+          source: ZONE_SOURCE,
+          paint: {
+            'line-color': ['case', ['==', ['get', 'closed'], true], '#b3311a', '#d97706'],
+            'line-width': 2.5,
+            'line-dasharray': [2, 1.6],
+          },
+        })
+      }
+      // One dot per real TomTom sample point, coloured by its condition.
+      // No dot is drawn without a sample, so no location is guessed.
+      if (!map.getSource(TRAFFIC_SOURCE)) {
+        map.addSource(TRAFFIC_SOURCE, { type: 'geojson', data: EMPTY_TRAFFIC })
+        map.addLayer({
+          id: TRAFFIC_LAYER,
+          type: 'circle',
+          source: TRAFFIC_SOURCE,
+          paint: {
+            'circle-radius': ['case', ['==', ['get', 'closure'], true], 9, 6.5],
+            'circle-color': [
+              'case',
+              ['==', ['get', 'closure'], true], '#8a1c0c',
+              ['==', ['get', 'status'], 'heavy'], '#c0391b',
+              ['==', ['get', 'status'], 'moderate'], '#e87516',
+              '#2e8646',
+            ],
+            'circle-stroke-color': '#fffdf8',
+            'circle-stroke-width': 1.6,
+          },
         })
       }
       setLoaded(true)
@@ -246,6 +342,66 @@ export default function RouteMap({ route, focus = null, live = null, done = NO_D
       },
     })
   }, [routeLine, loaded])
+
+  // Show the simulated road stretch as a small circle on the map.
+  const zone = useMemo(() => zoneFeature(condition), [condition])
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !loaded) return
+    map.getSource(ZONE_SOURCE)?.setData(zone)
+  }, [zone, loaded])
+
+  // Draw exactly the points TomTom answered for, nothing more.
+  const trafficData = useMemo(
+    () => ({
+      type: 'FeatureCollection',
+      features: (traffic ?? [])
+        .filter(
+          (sample) =>
+            Number.isFinite(Number(sample?.lat)) && Number.isFinite(Number(sample?.lon)),
+        )
+        .map((sample) => ({
+          type: 'Feature',
+          properties: {
+            status:
+              sample.status ||
+              (sample.ratio > 1.6 ? 'heavy' : sample.ratio > 1.11 ? 'moderate' : 'light'),
+            closure: Boolean(sample.roadClosure),
+          },
+          geometry: {
+            type: 'Point',
+            coordinates: [Number(sample.lon), Number(sample.lat)],
+          },
+        })),
+    }),
+    [traffic],
+  )
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !loaded) return
+    map.getSource(TRAFFIC_SOURCE)?.setData(trafficData)
+  }, [trafficData, loaded])
+
+  // While picking, each map click reports a coordinate so the page can snap it
+  // to the nearest point of the route line.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !loaded) return undefined
+    const canvas = map.getCanvas()
+    if (!picking) {
+      canvas.style.cursor = ''
+      return undefined
+    }
+    canvas.style.cursor = 'crosshair'
+    const handleClick = (event) => {
+      latestOnPick.current?.({ lat: event.lngLat.lat, lon: event.lngLat.lng })
+    }
+    map.on('click', handleClick)
+    return () => {
+      map.off('click', handleClick)
+      canvas.style.cursor = ''
+    }
+  }, [picking, loaded])
 
   // Markers, spread apart where stops would cover one another.
   useEffect(() => {

@@ -4,6 +4,7 @@ import AppShell from '../components/layout/AppShell'
 import RouteMap from '../components/planner/RouteMap'
 import JourneyPanel from '../components/planner/JourneyPanel'
 import DemoJourneyPanel from '../components/planner/DemoJourneyPanel'
+import RoadConditionsPanel from '../components/planner/RoadConditionsPanel'
 import { useJourneyTracking } from '../hooks/useJourneyTracking'
 import { useDemoJourney } from '../hooks/useDemoJourney'
 import {
@@ -19,13 +20,16 @@ import {
 } from '../components/icons'
 import { ApiError } from '../api/client'
 import {
+  applyConditionsRequest,
   journeyReplanRequest,
+  liveTrafficRequest,
   optimizeRouteRequest,
   routeRequest,
 } from '../api/geo'
 import { createJourneyRequest, updateJourneyRequest } from '../api/journeys'
 import { useAuth } from '../context/AuthContext'
 import { clearRoutePlan, readRoutePlan, saveRoutePlan } from '../utils/routePlan'
+import { pointAlongPolyline, polylineLength, snapToPolyline } from '../utils/geo'
 import {
   FUELS,
   TRAVEL_MODES,
@@ -51,6 +55,11 @@ const DELIVERY_LABELS = {
 }
 const DEFAULT_DELIVERY_MINUTES = 10
 const DEFAULT_THRESHOLD = 80
+
+/** Radius of the simulated road stretch, matching the server defaults. */
+function conditionRadius(type) {
+  return type === 'road_closure' ? 60 : 150
+}
 
 /** Delivery duration in minutes, with a safe fallback for older saved plans. */
 function stopDeliveryMinutes(stop) {
@@ -154,6 +163,18 @@ export default function RouteMapPage() {
   const [replanLogs, setReplanLogs] = useState([])
   const replanningRef = useRef(false)
 
+  // Road condition simulation / optional live traffic (separate from GPS and demo).
+  const [conditionType, setConditionType] = useState('normal')
+  const [zonePoint, setZonePoint] = useState(null)
+  const [picking, setPicking] = useState(false)
+  const [conditionBusy, setConditionBusy] = useState('')
+  const [conditionError, setConditionError] = useState('')
+  const [conditionResult, setConditionResult] = useState(null)
+  const [activeCondition, setActiveCondition] = useState(null)
+  const [live, setLive] = useState(null)
+  const [liveError, setLiveError] = useState('')
+  const [conditionNotice, setConditionNotice] = useState('')
+
   const [saveState, setSaveState] = useState({ busy: false, error: '', saved: false })
   const journeyIdRef = useRef(initialPlan?.journeyId ?? null)
   const savedSignature = useRef('')
@@ -255,6 +276,34 @@ export default function RouteMapPage() {
     [plan],
   )
 
+  // Road stretch shown on the map: the selected simulation, or the applied one.
+  const mapCondition = useMemo(() => {
+    if (conditionType !== 'normal' && conditionType !== 'live' && zonePoint) {
+      return {
+        lat: zonePoint.lat,
+        lon: zonePoint.lon,
+        radiusMeters: conditionRadius(conditionType),
+        closed: conditionType === 'road_closure',
+      }
+    }
+    if (activeCondition && !activeCondition.live && Number.isFinite(activeCondition.lat)) {
+      return {
+        lat: activeCondition.lat,
+        lon: activeCondition.lon,
+        radiusMeters: activeCondition.radiusMeters ?? conditionRadius(activeCondition.type),
+        closed: activeCondition.type === 'road_closure',
+      }
+    }
+    return null
+  }, [conditionType, zonePoint, activeCondition])
+
+  // A dynamic route-change notice fades out after a short time.
+  useEffect(() => {
+    if (!conditionNotice) return undefined
+    const timer = window.setTimeout(() => setConditionNotice(''), 12000)
+    return () => window.clearTimeout(timer)
+  }, [conditionNotice])
+
   // Each new or changed route is stored in the account once (then updated), so
   // "My Routes" and the dashboard show real history that survives a refresh.
   useEffect(() => {
@@ -298,6 +347,12 @@ export default function RouteMapPage() {
 
   async function runOptimize() {
     if (!start || stops.length < 2) return
+    if (activeCondition) {
+      setOptimizeError(
+        'Road conditions are active. Use Re-optimize Route in Road conditions, or Reset Road Conditions first.',
+      )
+      return
+    }
     const problem = vehicleProblem(vehicle)
     if (problem) {
       setOptimizeError(problem)
@@ -428,6 +483,12 @@ export default function RouteMapPage() {
       setAppliedRoutes(null)
       setResult(null)
       setJourneyMessage('')
+      if (activeCondition) {
+        // A new routing profile uses free-flow road times again, so the old
+        // simulated condition is cleared instead of being shown on a new route.
+        resetConditionState()
+        setConditionNotice('')
+      }
       setReplanLogs((logs) => [
         {
           id: Date.now(),
@@ -486,6 +547,326 @@ export default function RouteMapPage() {
     ].slice(0, 5))
   }
 
+  /* ---------------- road conditions ---------------- */
+
+  function resetConditionState() {
+    setActiveCondition(null)
+    setConditionResult(null)
+    setConditionType('normal')
+    setZonePoint(null)
+    setPicking(false)
+    setLive(null)
+    setLiveError('')
+    setConditionError('')
+  }
+
+  function vehicleConditionPayload() {
+    const motor = isMotorised(vehicle)
+    return {
+      mode: vehicle.mode,
+      fuelType: motor ? vehicle.fuel : null,
+      efficiency: motor ? Number(vehicle.efficiency) : null,
+      pricePerUnit: motor ? Number(vehicle.price) : null,
+      currency: 'INR',
+    }
+  }
+
+  function stopPayload(stop) {
+    return {
+      id: stop.key,
+      lat: stop.lat,
+      lon: stop.lon,
+      priority: stop.priority ?? null,
+      deliveryMinutes: stopDeliveryMinutes(stop),
+    }
+  }
+
+  function conditionSpecFor(type, point = zonePoint) {
+    if (type === 'live') return { type: 'live' }
+    if (type === 'normal') return { type: 'normal' }
+    return {
+      type,
+      lat: point?.lat ?? null,
+      lon: point?.lon ?? null,
+      radiusMeters: conditionRadius(type),
+    }
+  }
+
+  function activeConditionSpec() {
+    if (!activeCondition) return null
+    if (activeCondition.live) return { type: 'live' }
+    return {
+      type: activeCondition.type,
+      lat: activeCondition.lat,
+      lon: activeCondition.lon,
+      radiusMeters: activeCondition.radiusMeters ?? conditionRadius(activeCondition.type),
+    }
+  }
+
+  function rememberCondition(response) {
+    if (!response) {
+      setActiveCondition(null)
+      return
+    }
+    if (response.live) {
+      setActiveCondition({
+        type: 'live',
+        label: response.conditionLabel,
+        simulated: false,
+        live: true,
+        lat: null,
+        lon: null,
+        radiusMeters: null,
+      })
+      return
+    }
+    setActiveCondition({
+      type: response.conditionType,
+      label: response.conditionLabel,
+      simulated: Boolean(response.simulated),
+      live: false,
+      lat: response.zoneCenter?.lat ?? zonePoint?.lat ?? null,
+      lon: response.zoneCenter?.lon ?? zonePoint?.lon ?? null,
+      radiusMeters: response.zoneRadiusMeters ?? conditionRadius(response.conditionType),
+    })
+  }
+
+  function selectConditionType(nextType) {
+    if (conditionBusy) return
+    setConditionType(nextType)
+    setConditionError('')
+    setPicking(false)
+    if (nextType === 'normal' || nextType === 'live') return
+    if (!zonePoint) {
+      const line = plan?.route?.geometry ?? []
+      const along =
+        line.length >= 2 ? pointAlongPolyline(line, polylineLength(line) * 0.3) : null
+      if (along) setZonePoint({ lat: along.lat, lon: along.lon })
+      else if (start) setZonePoint({ lat: start.lat, lon: start.lon })
+    }
+  }
+
+  function handleMapPick(point) {
+    if (!picking) return
+    const line = plan?.route?.geometry ?? []
+    const snapped = snapToPolyline(point, line) ?? point
+    setZonePoint({ lat: snapped.lat, lon: snapped.lon })
+    setPicking(false)
+    setConditionError('')
+  }
+
+  function applyStaticConditionResponse(response, originStart, stopList) {
+    const byKey = new Map(stopList.map((item) => [item.key, item]))
+    const ordered = response.order.map((key) => byKey.get(key)).filter(Boolean)
+    if (ordered.length !== stopList.length) {
+      throw new Error('The recalculated stop order did not match the stops.')
+    }
+    const nextStops = ordered.map((item, index) => ({ ...item, order: index + 1 }))
+    const next = { ...plan, route: response.route, points: [originStart, ...nextStops], vehicle }
+    setPlan(next)
+    saveRoutePlan(next)
+    setResult(null)
+    setAppliedRoutes(null)
+    setFocusKey(null)
+    setJourneyMessage('')
+  }
+
+  function applyDynamicConditionResponse(response, position, openStops, completedCount, demoWasActive) {
+    const byKey = new Map(openStops.map((item) => [item.key, item]))
+    const ordered = response.order.map((key) => byKey.get(key)).filter(Boolean)
+    if (ordered.length !== openStops.length) {
+      throw new Error('The recalculated stop order did not match the open stops.')
+    }
+    if (demoWasActive) demo.stopDemo()
+    const startPoint = {
+      key: 'current',
+      kind: 'start',
+      order: 0,
+      name: 'Your current location',
+      label: `Recalculated from ${position.lat.toFixed(5)}, ${position.lon.toFixed(5)}`,
+      lat: position.lat,
+      lon: position.lon,
+    }
+    const nextStops = ordered.map((item, index) => ({ ...item, order: index + 1 }))
+    const done = Math.min(completedCount, stops.length)
+    setDeliveredStops((current) => [...current, ...stops.slice(0, done)])
+    setDeliveredCount(0)
+    const next = { ...plan, route: response.route, points: [startPoint, ...nextStops], vehicle }
+    setPlan(next)
+    saveRoutePlan(next)
+    setResult(null)
+    setAppliedRoutes(null)
+    setFocusKey(null)
+    setJourneyMessage('')
+  }
+
+  async function runConditions(optimize, forcedType = conditionType) {
+    if (conditionBusy) return
+    const type = forcedType
+    if (type === 'normal') {
+      setConditionError('Choose a traffic or road condition first.')
+      return
+    }
+    if (type === 'live') {
+      if (!live?.connected) {
+        setConditionError('Check live traffic first. Live traffic is not connected yet.')
+        return
+      }
+    } else if (!zonePoint) {
+      setConditionError('Pick the affected road stretch on the map first.')
+      return
+    }
+    const problem = vehicleProblem(vehicle)
+    if (problem) {
+      setConditionError(problem)
+      return
+    }
+
+    let dynamicMode = false
+    let demoWasActive = false
+    let position = null
+    let openStops = stops
+    let completedCount = 0
+    const originStart = start
+
+    if (journeyActive) {
+      if (!tracking.position) {
+        setConditionError(
+          'Waiting for your latest GPS position before recalculating. Keep the journey active and try again.',
+        )
+        return
+      }
+      dynamicMode = true
+      position = tracking.position
+      completedCount = Math.min(deliveredCount, stops.length)
+      openStops = stops.slice(completedCount)
+      if (openStops.length === 0) {
+        setConditionError('Every stop is delivered, so there is nothing left to recalculate.')
+        return
+      }
+    } else if (demo.active) {
+      if (!demo.position) {
+        setConditionError('Demo mode has no simulated position yet. Try again in a moment.')
+        return
+      }
+      completedCount = Math.min(demo.completed, stops.length)
+      openStops = stops.slice(completedCount)
+      if (openStops.length === 0) {
+        setConditionError('Every stop is reached in demo mode, so there is nothing left to recalculate.')
+        return
+      }
+      dynamicMode = true
+      demoWasActive = true
+      position = demo.position
+    }
+
+    setConditionBusy(optimize ? 'reopt' : 'apply')
+    setConditionError('')
+    try {
+      const response = await applyConditionsRequest(token, {
+        start: position
+          ? { lat: position.lat, lon: position.lon }
+          : { lat: start.lat, lon: start.lon },
+        stops: openStops.map(stopPayload),
+        ...vehicleConditionPayload(),
+        condition: conditionSpecFor(type),
+        optimize,
+        journeyActive: dynamicMode,
+        completedCount,
+      })
+      setConditionResult(response)
+      if (!response.feasible) {
+        setConditionNotice(response.message)
+        if (dynamicMode) log(response.message)
+        return
+      }
+      if (dynamicMode) {
+        applyDynamicConditionResponse(response, position, openStops, completedCount, demoWasActive)
+      } else {
+        applyStaticConditionResponse(response, originStart, openStops)
+      }
+      rememberCondition(response)
+      log(
+        dynamicMode
+          ? `${response.conditionLabel}: ${response.message}`
+          : `Road condition applied (${response.conditionLabel})${
+              response.orderChanged ? ' — stop order updated' : ''
+            }.`,
+      )
+      if (dynamicMode) setConditionNotice(response.message)
+    } catch (error) {
+      setConditionError(
+        error instanceof ApiError
+          ? error.message
+          : 'The road condition could not be applied. Please try again.',
+      )
+    } finally {
+      setConditionBusy('')
+    }
+  }
+
+  async function resetRoadConditions() {
+    if (conditionBusy) return
+    if (conditionType === 'normal' && !activeCondition) return
+    const problem = vehicleProblem(vehicle)
+    if (problem) {
+      setConditionError(problem)
+      return
+    }
+    setConditionBusy('reset')
+    setConditionError('')
+    try {
+      const response = await applyConditionsRequest(token, {
+        start: { lat: start.lat, lon: start.lon },
+        stops: stops.map(stopPayload),
+        ...vehicleConditionPayload(),
+        condition: { type: 'normal' },
+        optimize: false,
+        journeyActive: false,
+        completedCount: 0,
+      })
+      if (response.feasible && response.route) {
+        const next = { ...plan, route: response.route, points: [start, ...stops], vehicle }
+        setPlan(next)
+        saveRoutePlan(next)
+      }
+      resetConditionState()
+      setConditionResult(null)
+      setConditionNotice('')
+      setResult(null)
+      setAppliedRoutes(null)
+      setFocusKey(null)
+      setJourneyMessage('')
+      log('Road conditions reset. The route was recalculated with normal free-flow times.')
+    } catch (error) {
+      setConditionError(
+        error instanceof ApiError
+          ? error.message
+          : 'Road conditions could not be reset. Please try again.',
+      )
+    } finally {
+      setConditionBusy('')
+    }
+  }
+
+  async function checkLiveTraffic() {
+    if (conditionBusy) return
+    setConditionBusy('live')
+    setLiveError('')
+    try {
+      const response = await liveTrafficRequest(token, plan.route.geometry)
+      setLive(response)
+    } catch (error) {
+      setLiveError(
+        error instanceof ApiError
+          ? error.message
+          : 'Live traffic could not be checked. Please try again.',
+      )
+    } finally {
+      setConditionBusy('')
+    }
+  }
+
   function markDelivered() {
     if (!journeyActive) return
     if (deliveredCount >= stops.length) {
@@ -525,6 +906,31 @@ export default function RouteMapPage() {
     setJourneyError('')
 
     try {
+      // With active road conditions, the deviation replan must also avoid the
+      // closed or restricted stretch, so it uses the same condition engine.
+      if (activeCondition && activeCondition.type !== 'normal') {
+        const done = Math.min(deliveredCount, stops.length)
+        const response = await applyConditionsRequest(token, {
+          start: { lat: position.lat, lon: position.lon },
+          stops: openStops.map(stopPayload),
+          ...vehicleConditionPayload(),
+          condition: activeConditionSpec(),
+          optimize: true,
+          journeyActive: true,
+          completedCount: done,
+        })
+        setConditionResult(response)
+        if (!response.feasible || !response.route) {
+          setJourneyError(response.message)
+          return false
+        }
+        applyDynamicConditionResponse(response, position, openStops, done, false)
+        rememberCondition(response)
+        setConditionNotice(response.message)
+        log(`${Math.round(metres)} m off the plan. ${response.message}`)
+        return true
+      }
+
       const response = await journeyReplanRequest(token, {
         current: { lat: position.lat, lon: position.lon },
         remainingStops: openStops.map((stop) => ({
@@ -608,6 +1014,22 @@ export default function RouteMapPage() {
   const modeInfo = modeDetails(vehicle.mode)
   const canRestore = originalPlan && deliveredCount === 0 && deliveredStops.length === 0
 
+  const openForConditions = demo.active
+    ? stops.slice(Math.min(demo.completed, stops.length)).length
+    : journeyActive
+      ? remainingStops.length
+      : stops.length
+  const canReoptimize =
+    !conditionBusy &&
+    conditionType !== 'normal' &&
+    (conditionType === 'live' ? Boolean(live?.connected) : Boolean(zonePoint)) &&
+    openForConditions > 0
+  const reoptimizeHint = journeyActive
+    ? 'During an active journey, re-optimization starts from your latest GPS position and keeps completed stops out of the route.'
+    : demo.active
+      ? 'During demo mode, re-optimization starts from the simulated bike position and keeps reached stops out of the route.'
+      : 'Re-optimization compares stop orders under this condition and only replaces the current order when another order is genuinely better.'
+
   return (
     <AppShell active="planner" topbar={false}>
       <div className="map-screen">
@@ -616,6 +1038,10 @@ export default function RouteMapPage() {
             route={mapRoute}
             focus={focused}
             done={demoDoneKeys}
+            condition={mapCondition}
+            traffic={live?.connected ? live.samples : []}
+            picking={picking}
+            onPick={handleMapPick}
             live={
               demo.active && demo.position
                 ? {
@@ -638,6 +1064,38 @@ export default function RouteMapPage() {
             <div className="map-screen__demo-banner" role="status">
               <span className="map-screen__demo-badge">DEMO MODE</span>
               Simulated ride on the planned road route — not real GPS
+            </div>
+          )}
+
+          {activeCondition && (
+            <div
+              className={`map-screen__condition-banner${
+                demo.active ? ' map-screen__condition-banner--stacked' : ''
+              }`}
+              role="status"
+            >
+              <span
+                className={`map-screen__condition-badge${
+                  activeCondition.live ? ' map-screen__condition-badge--live' : ''
+                }`}
+              >
+                {activeCondition.live ? 'LIVE DATA' : 'SIMULATION'}
+              </span>
+              {activeCondition.live
+                ? `${activeCondition.label} — applied at approximate points along this route`
+                : `${activeCondition.label} — simulated road condition, not live traffic`}
+            </div>
+          )}
+
+          {picking && (
+            <div className="map-screen__pick-hint" role="status">
+              Click the orange route line to choose the affected road stretch
+            </div>
+          )}
+
+          {conditionNotice && (
+            <div className="map-screen__condition-toast" role="status">
+              {conditionNotice}
             </div>
           )}
 
@@ -926,6 +1384,40 @@ export default function RouteMapPage() {
               </ol>
             </div>
 
+            <RoadConditionsPanel
+              selectedType={conditionType}
+              onSelectType={selectConditionType}
+              zonePoint={zonePoint}
+              radiusMeters={
+                conditionType === 'live' || conditionType === 'normal'
+                  ? 150
+                  : conditionRadius(conditionType)
+              }
+              picking={picking}
+              onStartPick={() => {
+                setPicking(true)
+                setConditionError('')
+              }}
+              onCancelPick={() => setPicking(false)}
+              onApply={() => runConditions(false)}
+              onReoptimize={() => runConditions(true)}
+              onReset={resetRoadConditions}
+              onCheckLive={checkLiveTraffic}
+              onApplyLive={() => runConditions(false, 'live')}
+              busy={conditionBusy}
+              error={conditionError}
+              result={conditionResult}
+              activeCondition={activeCondition}
+              live={live}
+              liveError={liveError}
+              canReoptimize={canReoptimize}
+              reoptimizeHint={reoptimizeHint}
+              nameOfStop={(key) => {
+                const stop = stopsByKey.get(key)
+                return stop ? displayName(stop) : key
+              }}
+            />
+
             <DemoJourneyPanel
               demo={demo}
               stops={stops}
@@ -970,16 +1462,20 @@ export default function RouteMapPage() {
                 type="button"
                 className="opt__btn"
                 onClick={runOptimize}
-                disabled={optimizing || applying || remainingStops.length < 2}
+                disabled={
+                  optimizing || applying || remainingStops.length < 2 || Boolean(activeCondition)
+                }
               >
                 <SparkIcon />
                 {optimizing ? 'Comparing stop orders…' : 'Optimize Route'}
               </button>
 
               <p className="opt__hint">
-                {remainingStops.length < 2
-                  ? 'Add at least two open destinations to re-order them.'
-                  : 'Compares orders with a balanced score: distance, time, fuel and cost. Priority is optional and weighed against detours.'}
+                {activeCondition
+                  ? 'Road conditions are active. Use Re-optimize Route in Road conditions, or Reset Road Conditions first.'
+                  : remainingStops.length < 2
+                    ? 'Add at least two open destinations to re-order them.'
+                    : 'Compares orders with a balanced score: distance, time, fuel and cost. Priority is optional and weighed against detours.'}
               </p>
 
               {canRestore && (

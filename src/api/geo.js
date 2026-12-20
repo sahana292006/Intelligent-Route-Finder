@@ -45,3 +45,16 @@ export function optimizeRouteRequest(token, { start, stops, vehicle }) {
 export function journeyReplanRequest(token, body) {
   return apiRequest('/geo/journey/replan', { method: 'POST', token, body })
 }
+
+/**
+ * Applies a simulated (or optional live) road condition, recalculates the road
+ * route and, when `optimize` is true, re-optimizes the remaining stop order.
+ */
+export function applyConditionsRequest(token, body) {
+  return apiRequest('/geo/conditions/apply', { method: 'POST', token, body })
+}
+
+/** Optional TomTom live traffic check along the current route line. */
+export function liveTrafficRequest(token, geometry) {
+  return apiRequest('/geo/traffic/live', { method: 'POST', token, body: { geometry } })
+}
