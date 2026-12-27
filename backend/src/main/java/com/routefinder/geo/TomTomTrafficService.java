@@ -24,8 +24,8 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * Optional live traffic from TomTom's free Flow Segment Data API.
  *
- * <p>No key means no live traffic: the service makes no request and the screen
- * shows simulation only. The free TomTom tier needs no credit card and stops at
+      * <p>No key means no live traffic: the service makes no request. The free
+ * TomTom tier needs no credit card and stops at
  * its monthly limit. To protect that limit, at most {@code maxSamples} points
  * are requested per route and answers are cached for a short time.
  *
@@ -75,7 +75,7 @@ public class TomTomTrafficService {
                     false, false, "TomTom", "", "unavailable", notConfiguredMessage(),
                     1.0, 0, 0, false, List.of(), "",
                     "No live traffic is used.",
-                    "Simulation is available now. To use live traffic, add a free TomTom API key "
+                    "To use live traffic, add a free TomTom API key "
                             + "as TOMTOM_API_KEY in the backend environment and restart the backend.");
         }
         if (geometry == null || geometry.size() < 2) {
@@ -173,8 +173,7 @@ public class TomTomTrafficService {
     }
 
     public static String notConfiguredMessage() {
-        return "Live traffic is not connected. No TomTom key is set on the server. "
-                + "Simulation is available now.";
+        return "Live traffic is not connected. No TomTom key is set on the server.";
     }
 
     /* ---------------- internals ---------------- */

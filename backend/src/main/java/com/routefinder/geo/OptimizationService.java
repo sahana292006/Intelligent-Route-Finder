@@ -212,11 +212,17 @@ public class OptimizationService {
     }
 
     private static String note(TravelMode mode, EnergyCalculator.Vehicle vehicle) {
-        if (!vehicle.motorised()) {
+        if (!mode.needsFuel()) {
             return "Optimized with the OSRM foot profile, so walking times use foot paths. "
                     + "The balanced objective for walking is 50% road distance and 50% walking time. "
                     + "Total journey time includes the delivery duration at every stop. "
                     + "Walking uses no fuel, so no fuel or cost figure is shown.";
+        }
+        if (!vehicle.motorised()) {
+            return "Optimized with the OSRM car road network and free-flow driving times. "
+                    + "No fuel details were entered, so the balanced objective uses road distance (50%) "
+                    + "and driving time (50%). Total journey time includes the delivery duration at every stop. "
+                    + "No fuel use or cost figure is calculated.";
         }
         return "Optimized with the OSRM car road network and free-flow driving times. "
                 + "The balanced objective is a normalized weighted sum of road distance (35%), "
@@ -302,8 +308,10 @@ public class OptimizationService {
                     + "(35%), estimated fuel use (15%) and estimated fuel cost (15%). Each measure is divided "
                     + "by the original route's value, so kilometres, minutes, fuel and rupees are comparable.");
         } else {
-            reasons.add("Balanced objective: 50% normalized road distance and 50% normalized walking time. "
-                    + "Walking has no fuel or cost term.");
+            reasons.add("Balanced objective: 50% normalized road distance and 50% normalized travel time. "
+                    + (mode.needsFuel()
+                            ? "No fuel details were provided, so no fuel or cost term is used."
+                            : "Walking has no fuel or cost term."));
         }
 
         if (priorityUsed) {

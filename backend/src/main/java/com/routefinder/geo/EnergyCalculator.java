@@ -30,44 +30,47 @@ final class EnergyCalculator {
 
     /**
      * Checks the vehicle inputs before any upstream call is made, so the user gets
-     * a clear message instead of a late failure.
+     * a clear message instead of a late failure. Fuel details are optional: when
+     * the fuel type, efficiency or price is missing, the vehicle carries no fuel
+     * estimate and the route is optimized on distance and travel time only.
      */
     static Vehicle resolve(TravelMode mode, String fuelKey, Double efficiency, Double price, String currency) {
         if (mode == null) throw new GeoBadRequestException("Choose a travel mode.");
+        String validCurrency = normaliseCurrency(currency);
         if (!mode.needsFuel()) {
-            return new Vehicle(mode, null, 0, 0, normaliseCurrency(currency));
+            return new Vehicle(mode, null, 0, 0, validCurrency);
         }
 
-        FuelType fuel = FuelType.from(fuelKey)
-                .orElseThrow(() -> new GeoBadRequestException(
-                        "Choose a fuel type for a " + mode.label().toLowerCase(Locale.ROOT) + "."));
-        if (!mode.fuels().contains(fuel)) {
-            String allowed = mode.fuels().stream().map(FuelType::label).collect(Collectors.joining(", "));
-            throw new GeoBadRequestException(
-                    "A " + mode.label().toLowerCase(Locale.ROOT) + " cannot use " + fuel.label()
-                            + ". Choose one of: " + allowed + ".");
+        FuelType fuel = null;
+        if (fuelKey != null && !fuelKey.isBlank()) {
+            fuel = FuelType.from(fuelKey)
+                    .orElseThrow(() -> new GeoBadRequestException(
+                            "Choose a valid fuel type for a " + mode.label().toLowerCase(Locale.ROOT) + "."));
+            if (!mode.fuels().contains(fuel)) {
+                String allowed = mode.fuels().stream().map(FuelType::label).collect(Collectors.joining(", "));
+                throw new GeoBadRequestException(
+                        "A " + mode.label().toLowerCase(Locale.ROOT) + " cannot use " + fuel.label()
+                                + ". Choose one of: " + allowed + ".");
+            }
         }
 
-        if (efficiency == null) {
+        // Only values that were entered are validated. Missing values mean
+        // "not calculated", not a rejected route.
+        if (efficiency != null && (!(efficiency > 0) || efficiency > MAX_EFFICIENCY)) {
+            String unit = fuel == null ? "km per unit" : fuel.efficiencyUnit();
             throw new GeoBadRequestException(
-                    "Enter your vehicle's efficiency in " + fuel.efficiencyUnit() + ".");
+                    "Efficiency must be more than 0 and at most " + (int) MAX_EFFICIENCY + " " + unit + ".");
         }
-        if (!(efficiency > 0) || efficiency > MAX_EFFICIENCY) {
+        if (price != null && (!(price > 0) || price > MAX_PRICE)) {
+            String unit = fuel == null ? "per unit" : fuel.priceUnit();
             throw new GeoBadRequestException(
-                    "Efficiency must be more than 0 and at most " + (int) MAX_EFFICIENCY + " "
-                            + fuel.efficiencyUnit() + ".");
-        }
-
-        if (price == null) {
-            throw new GeoBadRequestException(
-                    "Enter the " + fuel.label().toLowerCase(Locale.ROOT) + " price " + fuel.priceLabel() + ".");
-        }
-        if (!(price > 0) || price > MAX_PRICE) {
-            throw new GeoBadRequestException(
-                    "Price must be more than 0 and at most " + (int) MAX_PRICE + " " + fuel.priceUnit() + ".");
+                    "Price must be more than 0 and at most " + (int) MAX_PRICE + " " + unit + ".");
         }
 
-        return new Vehicle(mode, fuel, efficiency, price, normaliseCurrency(currency));
+        if (fuel == null || efficiency == null || price == null) {
+            return new Vehicle(mode, null, 0, 0, validCurrency);
+        }
+        return new Vehicle(mode, fuel, efficiency, price, validCurrency);
     }
 
     /** Null for walking: there is no fuel or energy figure to show. */

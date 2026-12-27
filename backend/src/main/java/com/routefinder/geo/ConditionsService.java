@@ -107,7 +107,7 @@ public class ConditionsService {
         } else if (type == RoadCondition.Type.LIVE && !liveTraffic.configured()) {
             throw new GeoBadRequestException(
                     "Live traffic is not connected. Add a free TomTom API key on the server "
-                            + "(TOMTOM_API_KEY) and restart the backend. Simulation is available now.");
+                            + "(TOMTOM_API_KEY) and restart the backend.");
         }
 
         int count = stops.size();
@@ -835,7 +835,9 @@ public class ConditionsService {
     private static String note(RoadCondition.Type type, TravelMode mode, EnergyCalculator.Vehicle vehicle) {
         String fuel = vehicle.motorised()
                 ? " Fuel and cost are estimates from the recalculated road distance and your vehicle values."
-                : " Walking uses no fuel, so no fuel or cost figure is shown.";
+                : mode.needsFuel()
+                        ? " No fuel details were provided, so no fuel or cost figure is shown."
+                        : " Walking uses no fuel, so no fuel or cost figure is shown.";
         if (type == RoadCondition.Type.NORMAL) {
             return "OSRM free-flow road route (" + mode.key() + ", " + mode.profileLabel() + "). "
                     + "No traffic or road condition is applied." + fuel;

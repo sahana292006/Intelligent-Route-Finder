@@ -158,7 +158,10 @@ public class JourneyService {
                 "Only the remaining stops were optimized from your current position. "
                         + "Completed stops are not part of this route and cannot come back. "
                         + "Time includes the delivery duration at every remaining stop and is a "
-                        + "free-flow estimate; fuel and cost are estimates from your own values.");
+                        + "free-flow estimate; "
+                        + (energy == null && mode.needsFuel()
+                                ? "fuel and cost are not calculated because fuel details were not provided."
+                                : "fuel and cost are estimates from your own values."));
     }
 
     private static String reason(

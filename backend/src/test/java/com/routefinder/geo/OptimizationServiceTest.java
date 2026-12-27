@@ -124,6 +124,34 @@ class OptimizationServiceTest {
     }
 
     @Test
+    void optimizationWorksWithoutFuelDetails() {
+        OptimizationService service = serviceFor(new double[][] {
+                {0, 0}, {10000, 0}, {1000, 1000}, {10000, 10000},
+        });
+        OptimizeRequest withoutFuel = new OptimizeRequest(
+                new LatLng(0, 0),
+                List.of(
+                        stop("a", 0, 0, null),
+                        stop("b", 0, 0, null),
+                        stop("c", 0, 0, null)),
+                "four_wheeler",
+                null,
+                null,
+                null,
+                "INR",
+                null);
+        OptimizeResponse response = service.optimize(withoutFuel);
+
+        assertTrue(response.changed());
+        assertEquals(List.of("b", "a", "c"), response.order());
+        assertNull(response.energy());
+        assertEquals("", response.optimized().fuelUnit());
+        assertEquals(0.0, response.optimized().fuelAmount(), 1e-9);
+        assertEquals(0.0, response.optimized().energyCost(), 1e-9);
+        assertTrue(response.note().contains("No fuel details were entered"));
+    }
+
+    @Test
     void mediumOnlyBehavesLikeBalancedOptimization() {
         OptimizationService service = serviceFor(new double[][] {
                 {0, 0}, {10000, 0}, {1000, 1000}, {10000, 10000},
