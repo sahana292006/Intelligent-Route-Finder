@@ -347,6 +347,22 @@ export default function RouteMap({
     map.setStyle(target)
   }, [mapStyle])
 
+  // Make the dark base map less black and keep its roads visible.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !loaded || mapStyle !== 'dark') return
+    const setPaint = (id, prop, value) => {
+      if (map.getLayer(id)) map.setPaintProperty(id, prop, value)
+    }
+    setPaint('background', 'background-color', 'rgb(30,32,36)')
+    setPaint('water', 'fill-color', 'rgb(40,44,52)')
+    setPaint('waterway', 'line-color', 'rgb(40,44,52)')
+    setPaint('highway_minor', 'line-color', '#3a3a3a')
+    setPaint('highway_major_inner', 'line-color', 'hsl(0,0%,22%)')
+    setPaint('highway_motorway_inner', 'line-color', 'hsl(0,0%,28%)')
+    setPaint('highway_major_casing', 'line-color', '#1f1f1f')
+  }, [mapStyle, loaded])
+
   // Recolour the route lines for dark mode so they stay visible at night.
   useEffect(() => {
     const map = mapRef.current
