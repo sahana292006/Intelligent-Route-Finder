@@ -21,7 +21,8 @@ setWorkerUrl(mapWorkerUrl)
  * It carries no points of interest, which keeps the planned route the loudest
  * element on screen.
  */
-const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty'
+const STYLE_LIGHT = 'https://tiles.openfreemap.org/styles/liberty'
+const STYLE_DARK = 'https://tiles.openfreemap.org/styles/dark'
 
 const DEFAULT_CENTER = [78.9629, 20.5937]
 const DEFAULT_ZOOM = 4
@@ -163,12 +164,14 @@ export default function RouteMap({
   follow = true,
   followKey = 0,
   tilt = 0,
+  mapStyle = 'light',
   recenterToken = 0,
   onMapClick = null,
   onFollowBreak = null,
 }) {
   const containerRef = useRef(null)
   const mapRef = useRef(null)
+  const initRef = useRef(null)
   const markersRef = useRef([])
   const popupRef = useRef(null)
   const liveMarkerRef = useRef(null)
@@ -212,7 +215,7 @@ export default function RouteMap({
     let cancelled = false
     const map = new MapLibreMap({
       container: containerRef.current,
-      style: STYLE_URL,
+      style: mapStyle === 'dark' ? STYLE_DARK : STYLE_LIGHT,
       center: DEFAULT_CENTER,
       zoom: DEFAULT_ZOOM,
       scrollZoom: false,
@@ -296,10 +299,12 @@ export default function RouteMap({
       setLoaded(true)
     }
 
+    initRef.current = init
     if (map.isStyleLoaded()) init()
     else map.once('style.load', init)
     map.once('load', init)
 
+    map.__currentStyle = mapStyle
     mapRef.current = map
 
     // Fill the layout on first paint and after any container resize.
@@ -317,7 +322,44 @@ export default function RouteMap({
       mapRef.current = null
       setLoaded(false)
     }
+    // The map is created once; the style switch effect below handles later changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // Switch the base style when the user toggles light/dark mode, keeping the
+  // camera position and re-adding the route layers from the new style.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    const target = mapStyle === 'dark' ? STYLE_DARK : STYLE_LIGHT
+    // Avoid reloading the same style.
+    if (map.__currentStyle === mapStyle) return
+    const center = map.getCenter()
+    const zoom = map.getZoom()
+    const bearing = map.getBearing()
+    const pitch = map.getPitch()
+    map.__currentStyle = mapStyle
+    const apply = () => {
+      initRef.current?.()
+      map.jumpTo({ center, zoom, bearing, pitch })
+    }
+    map.once('style.load', apply)
+    map.setStyle(target)
+  }, [mapStyle])
+
+  // Recolour the route lines for dark mode so they stay visible at night.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !loaded) return
+    const routeColor = mapStyle === 'dark' ? '#4ade80' : '#2f8a4c'
+    const originalColor = mapStyle === 'dark' ? '#fb923c' : '#a96054'
+    if (map.getLayer(ROUTE_LAYER)) {
+      map.setPaintProperty(ROUTE_LAYER, 'line-color', routeColor)
+    }
+    if (map.getLayer(ORIGINAL_LAYER)) {
+      map.setPaintProperty(ORIGINAL_LAYER, 'line-color', originalColor)
+    }
+  }, [mapStyle, loaded])
 
   // Draw both road lines exactly as the router returned them.
   useEffect(() => {

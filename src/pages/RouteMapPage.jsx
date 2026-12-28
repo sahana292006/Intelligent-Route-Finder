@@ -161,6 +161,13 @@ export default function RouteMapPage() {
   // Map view state: phone full-screen map, 3D/360° view and navigation follow.
   const [mapFull, setMapFull] = useState(false)
   const [tilted, setTilted] = useState(false)
+  const [mapStyle, setMapStyle] = useState(() => {
+    try {
+      return window.localStorage.getItem('irf.mapStyle') === 'dark' ? 'dark' : 'light'
+    } catch {
+      return 'light'
+    }
+  })
   const [locationRecenterToken, setLocationRecenterToken] = useState(0)
   const autoCentredRef = useRef(false)
 
@@ -169,6 +176,18 @@ export default function RouteMapPage() {
   useEffect(() => {
     queueMicrotask(() => setTilted(journeyActive))
   }, [journeyActive])
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('irf.mapStyle', mapStyle)
+    } catch {
+      // Ignore storage errors.
+    }
+  }, [mapStyle])
+
+  function toggleMapStyle() {
+    setMapStyle((value) => (value === 'dark' ? 'light' : 'dark'))
+  }
 
   function recenterToLocation() {
     setLocationRecenterToken((value) => value + 1)
@@ -802,6 +821,7 @@ export default function RouteMapPage() {
             follow={follow}
             followKey={followKey}
             tilt={tilted ? 55 : 0}
+            mapStyle={mapStyle}
             recenterToken={locationRecenterToken}
             onMapClick={handleMapClick}
             onFollowBreak={handleFollowBreak}
@@ -875,6 +895,16 @@ export default function RouteMapPage() {
                 <CrosshairIcon />
               </button>
             )}
+            <button
+              type="button"
+              className="map-tools__btn"
+              onClick={toggleMapStyle}
+              title={mapStyle === 'dark' ? 'Switch to light map' : 'Switch to dark map'}
+              aria-label={mapStyle === 'dark' ? 'Switch to light map' : 'Switch to dark map'}
+              aria-pressed={mapStyle === 'dark'}
+            >
+              {mapStyle === 'dark' ? 'Light' : 'Dark'}
+            </button>
             <button
               type="button"
               className="map-tools__btn"

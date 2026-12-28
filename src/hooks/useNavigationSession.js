@@ -100,8 +100,8 @@ export function useNavigationSession({
 
   const speak = useCallback(
     (text) => {
-      if (!text) return
-      voice.speak(text)
+      if (!text) return false
+      return voice.speak(text)
     },
     [voice],
   )
@@ -340,17 +340,22 @@ export function useNavigationSession({
     const distance = upcoming.distanceMeters
     if (distance > early) return undefined
 
+    const line =
+      distance <= final
+        ? voiceLine(upcoming.maneuver, distance, 'final')
+        : voiceLine(upcoming.maneuver, distance, 'early')
+    if (!line) return undefined
     if (distance <= final) {
       if (spoken.has(`${key}:final`)) return undefined
-      spoken.add(`${key}:final`)
-      spoken.add(`${key}:early`)
-      speak(voiceLine(upcoming.maneuver, distance, 'final'))
+      if (speak(line)) {
+        spoken.add(`${key}:final`)
+        spoken.add(`${key}:early`)
+      }
       return undefined
     }
 
     if (spoken.has(`${key}:early`)) return undefined
-    spoken.add(`${key}:early`)
-    speak(voiceLine(upcoming.maneuver, distance, 'early'))
+    if (speak(line)) spoken.add(`${key}:early`)
     return undefined
   }, [active, position, accuracy, reroute, speak])
 

@@ -90,6 +90,16 @@ export class NavigationVoice {
       this.refreshVoices()
       window.speechSynthesis.cancel()
       window.speechSynthesis.resume?.()
+      // Unlock speech on Android Chrome: a speak() call must happen inside the
+      // user gesture, otherwise later async instructions are blocked.
+      try {
+        const unlock = new window.SpeechSynthesisUtterance(' ')
+        unlock.volume = 0.01
+        unlock.rate = 1
+        window.speechSynthesis.speak(unlock)
+      } catch {
+        // Unlocking is best effort.
+      }
       return true
     } catch {
       return false
@@ -102,12 +112,22 @@ export class NavigationVoice {
     try {
       const synth = window.speechSynthesis
       if (!this.voice) this.refreshVoices()
+      if (synth.paused) {
+        try {
+          synth.resume()
+        } catch {
+          // Ignore.
+        }
+      }
       const utterance = new window.SpeechSynthesisUtterance(text)
       utterance.lang = this.lang
       utterance.rate = this.rate
       utterance.pitch = 1
       utterance.volume = this.volume
       if (this.voice) utterance.voice = this.voice
+      utterance.onerror = (event) => {
+        console.warn('Speech synthesis error:', event?.error || event)
+      }
       // An old instruction must never play after a newer one.
       synth.cancel()
       synth.speak(utterance)
