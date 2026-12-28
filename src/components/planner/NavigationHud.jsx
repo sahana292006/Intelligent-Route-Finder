@@ -81,18 +81,30 @@ function stopLabel(stop) {
   return parts.slice(0, 2).join(', ') || 'Stop'
 }
 
+const STATE_TEXT = {
+  REQUESTING_LOCATION: 'Getting your location…',
+  LOADING_ROUTE: 'Loading the navigation route…',
+  REROUTING: 'You are off route. Rerouting…',
+  ARRIVED_AT_STOP: 'You are at the delivery stop.',
+  COMPLETED: 'All deliveries completed.',
+  ERROR: 'Navigation is not available.',
+}
+
 /**
- * Google-Maps-style navigation overlay for an active journey.
- * Top card: next maneuver and voice toggle. Bottom bar: next stop, remaining
- * journey and the two actions. All values come from the real route and GPS.
+ * Navigation overlay for an active journey.
+ * Top card: next maneuver, voice controls. Bottom bar: next stop, remaining
+ * journey, delivery action. Values come from Valhalla and the real GPS fix.
  */
 export default function NavigationHud({
   nav,
-  hasSteps,
+  hasRoute,
+  state,
   waiting,
   status,
   accuracy,
   error,
+  notice,
+  rerouteFailed,
   nextStop,
   remainingCount,
   deliveredCount,
@@ -100,44 +112,62 @@ export default function NavigationHud({
   voiceOn,
   voiceSupported,
   onToggleVoice,
+  onRepeat,
+  onTestVoice,
   follow,
   onRecenter,
   onDeliver,
   onStop,
-  replanning,
+  onRetry,
+  simulation,
   message,
 }) {
-  const weak =
-    status === 'inaccurate' && Number.isFinite(accuracy) && accuracy > 100
-  const instruction = nav?.instruction
-  const nextDistance = nav?.nextStep?.distanceMeters
-  const canShowInstruction = hasSteps && !waiting && instruction
+  const weak = status === 'inaccurate' && Number.isFinite(accuracy) && accuracy > 100
+  const upcoming = nav?.nextManeuver ?? null
+  const canShowInstruction = hasRoute && !waiting && upcoming
+  const walking = state === 'REQUESTING_LOCATION' || state === 'LOADING_ROUTE'
 
   return (
     <div className="nav-hud" aria-live="polite">
+      {simulation?.enabled && (
+        <p className="nav-hud__sim-badge" role="status">
+          SIMULATION MODE — this is not your real position
+        </p>
+      )}
+
       <div className="nav-hud__top">
         <span className="nav-hud__arrow" aria-hidden="true">
-          <ManeuverIcon kind={canShowInstruction ? instruction.icon : 'straight'} />
+          <ManeuverIcon kind={canShowInstruction ? upcoming.icon : 'straight'} />
         </span>
         <div className="nav-hud__copy">
-          {!hasSteps && (
+          {!hasRoute && !walking && (
             <>
               <p className="nav-hud__text">Turn-by-turn guidance is not available</p>
               <p className="nav-hud__sub">
-                This saved route has no road steps. Plan the journey again to get voice
-                directions.
+                {error ||
+                  'The route has no road steps. Start the journey again to get directions.'}
               </p>
+              {onRetry && (
+                <button type="button" className="nav-hud__link" onClick={onRetry}>
+                  Try again
+                </button>
+              )}
             </>
           )}
 
-          {hasSteps && error && (
+          {hasRoute && error && (
             <>
-              <p className="nav-hud__text">Location unavailable</p>
+              <p className="nav-hud__text">Location or route problem</p>
               <p className="nav-hud__sub">{error}</p>
+              {rerouteFailed && onRetry && (
+                <button type="button" className="nav-hud__link" onClick={onRetry}>
+                  Retry route update
+                </button>
+              )}
             </>
           )}
 
-          {hasSteps && !error && waiting && (
+          {hasRoute && !error && waiting && (
             <>
               <p className="nav-hud__text">Waiting for GPS signal…</p>
               <p className="nav-hud__sub">
@@ -148,54 +178,71 @@ export default function NavigationHud({
             </>
           )}
 
-          {hasSteps && !error && !waiting && canShowInstruction && (
+          {hasRoute && !error && !waiting && canShowInstruction && (
             <>
-              {Number.isFinite(nextDistance) && (
-                <p className="nav-hud__distance">{formatNavDistance(nextDistance)}</p>
-              )}
-              <p className="nav-hud__text">{instruction.text}</p>
-              {nav?.currentRoad && (
-                <p className="nav-hud__sub">On {nav.currentRoad}</p>
-              )}
+              <p className="nav-hud__distance">
+                {formatNavDistance(upcoming.distanceMeters)}
+              </p>
+              <p className="nav-hud__text">{upcoming.text}</p>
+              {nav?.currentRoad && <p className="nav-hud__sub">On {nav.currentRoad}</p>}
             </>
           )}
 
-          {hasSteps && !error && !waiting && !canShowInstruction && (
+          {hasRoute && !error && !waiting && !canShowInstruction && (
             <>
-              <p className="nav-hud__text">You have reached the end of this route</p>
-              <p className="nav-hud__sub">Mark the delivery to finish, or end navigation.</p>
+              <p className="nav-hud__text">
+                {state === 'ARRIVED_AT_STOP'
+                  ? 'You have arrived at this stop'
+                  : 'You have reached the end of this route'}
+              </p>
+              <p className="nav-hud__sub">
+                Mark the delivery to continue, or end navigation.
+              </p>
             </>
           )}
 
-          {replanning && (
-            <p className="nav-hud__notice">You moved away from the route. Updating the rest of the journey…</p>
+          {STATE_TEXT[state] && state !== 'ARRIVED_AT_STOP' && (
+            <p className="nav-hud__notice">{STATE_TEXT[state]}</p>
           )}
-          {weak && !waiting && !replanning && (
+          {weak && !waiting && state !== 'REROUTING' && (
             <p className="nav-hud__notice">
-              Weak GPS signal (±{Math.round(accuracy)} m). Voice directions wait for a better fix.
+              Weak GPS signal (±{Math.round(accuracy)} m). Voice directions wait for a better
+              fix.
             </p>
           )}
+          {notice && <p className="nav-hud__notice">{notice}</p>}
         </div>
 
-        <button
-          type="button"
-          className={`nav-hud__voice${voiceOn && voiceSupported ? ' nav-hud__voice--on' : ''}`}
-          onClick={onToggleVoice}
-          aria-pressed={Boolean(voiceOn && voiceSupported)}
-          aria-label={voiceOn && voiceSupported ? 'Mute voice directions' : 'Turn on voice directions'}
-          title={voiceOn && voiceSupported ? 'Mute voice directions' : 'Turn on voice directions'}
-          disabled={!voiceSupported}
-        >
-          {voiceOn && voiceSupported ? <VolumeIcon /> : <MuteIcon />}
-        </button>
+        <div className="nav-hud__side">
+          <button
+            type="button"
+            className={`nav-hud__voice${voiceOn && voiceSupported ? ' nav-hud__voice--on' : ''}`}
+            onClick={onToggleVoice}
+            aria-pressed={Boolean(voiceOn && voiceSupported)}
+            aria-label={voiceOn && voiceSupported ? 'Mute voice directions' : 'Turn on voice directions'}
+            title={voiceOn && voiceSupported ? 'Mute voice directions' : 'Turn on voice directions'}
+            disabled={!voiceSupported}
+          >
+            {voiceOn && voiceSupported ? <VolumeIcon /> : <MuteIcon />}
+          </button>
+          {voiceSupported && (
+            <button
+              type="button"
+              className="nav-hud__icon-btn"
+              onClick={onRepeat}
+              aria-label="Repeat the last voice instruction"
+              title="Repeat the last voice instruction"
+            >
+              Repeat
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="nav-hud__bottom">
         <div className="nav-hud__summary">
           <div className="nav-hud__stop">
-            <p className="nav-hud__stop-label">
-              {nextStop ? 'Next stop' : 'Deliveries'}
-            </p>
+            <p className="nav-hud__stop-label">{nextStop ? 'Next stop' : 'Deliveries'}</p>
             <p className="nav-hud__stop-name">
               {nextStop
                 ? `Stop ${nextStop.order} · ${stopLabel(nextStop)}`
@@ -222,6 +269,9 @@ export default function NavigationHud({
         {voiceSupported && voiceOn && (
           <p className="nav-hud__hint nav-hud__hint--voice">
             Voice assistant on. It tells you left, right and the distance to each turn.
+            <button type="button" className="nav-hud__link" onClick={onTestVoice}>
+              Test voice
+            </button>
           </p>
         )}
         {message && <p className="nav-hud__hint">{message}</p>}
@@ -248,6 +298,64 @@ export default function NavigationHud({
         <p className="nav-hud__count">
           Delivered {deliveredCount} of {totalCount} · Remaining stops: {remainingCount}
         </p>
+
+        {simulation && (
+          <div className="nav-hud__sim" role="group" aria-label="Simulation controls">
+            <div className="nav-hud__sim-head">
+              <span>Simulation</span>
+              <button
+                type="button"
+                className="nav-hud__link"
+                onClick={simulation.onToggle}
+                aria-pressed={simulation.enabled}
+              >
+                {simulation.enabled ? 'Turn off' : 'Turn on'}
+              </button>
+            </div>
+            {simulation.enabled && (
+              <>
+                <div className="nav-hud__sim-row">
+                  <button type="button" className="nav-hud__icon-btn" onClick={simulation.onPlay}>
+                    {simulation.playing ? 'Playing' : 'Play'}
+                  </button>
+                  <button type="button" className="nav-hud__icon-btn" onClick={simulation.onPause}>
+                    Pause
+                  </button>
+                  <button type="button" className="nav-hud__icon-btn" onClick={simulation.onReset}>
+                    Reset
+                  </button>
+                  <label className="nav-hud__sim-speed">
+                    Speed
+                    <select
+                      value={simulation.speed}
+                      onChange={(event) => simulation.onSpeed(Number(event.target.value))}
+                      aria-label="Simulation speed"
+                    >
+                      {[1, 2, 4, 8].map((value) => (
+                        <option key={value} value={value}>
+                          {value}×
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <div className="nav-hud__sim-row">
+                  <button type="button" className="nav-hud__icon-btn" onClick={simulation.onJump}>
+                    Jump to next turn
+                  </button>
+                  <button
+                    type="button"
+                    className="nav-hud__icon-btn"
+                    onClick={() => simulation.onOffRoute(!simulation.offRoute)}
+                    aria-pressed={simulation.offRoute}
+                  >
+                    {simulation.offRoute ? 'Back on route' : 'Move off route'}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        )}
       </div>
     </div>
   )

@@ -6,7 +6,7 @@
  * measured from the device position along the real route line. Nothing is
  * invented: when a route has no steps, no instruction is produced.
  */
-import { distanceAlongPolyline, pointAlongPolyline } from './geo'
+import { distanceAlongPolyline, pointAlongPolyline } from './geo.js'
 
 const TURN_TYPES = new Set([
   'turn',

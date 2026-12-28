@@ -7,7 +7,8 @@ import NavigationHud from '../components/planner/NavigationHud'
 import TrafficAlertsPanel from '../components/planner/TrafficAlertsPanel'
 import RouteComparison from '../components/planner/RouteComparison'
 import { useJourneyTracking } from '../hooks/useJourneyTracking'
-import { useNavigationGuidance } from '../hooks/useNavigationGuidance'
+import { useNavigationSession } from '../hooks/useNavigationSession'
+import { useRouteSimulation } from '../hooks/useRouteSimulation'
 import { headingAlongRoute } from '../utils/navigation'
 import {
   BackIcon,
@@ -270,12 +271,22 @@ export default function RouteMapPage() {
     onDeviation: handleDeviation,
   })
 
-  // Google-Maps-like voice assistant, driven by the real routing steps.
-  const guidance = useNavigationGuidance({
+  // Valhalla navigation engine: live route, maneuvers, voice and rerouting.
+  const [simulationOn, setSimulationOn] = useState(false)
+  const simulation = useRouteSimulation({
+    geometry: plan?.route?.geometry ?? [],
+    enabled: simulationOn && journeyActive,
+  })
+  const livePosition = simulationOn ? simulation.position : tracking.position
+
+  const navigation = useNavigationSession({
     active: journeyActive,
-    route: plan?.route ?? null,
-    position: tracking.position,
-    usable: tracking.status === 'tracking',
+    token,
+    mode: vehicle.mode,
+    position: livePosition,
+    accuracy: simulationOn ? 8 : tracking.accuracy,
+    stops,
+    deliveredCount,
   })
 
   // Heading for the rotating navigation map: the device compass direction when
@@ -283,19 +294,32 @@ export default function RouteMapPage() {
   const navHeading = useMemo(() => {
     if (!journeyActive) return null
     const gpsHeading = tracking.heading
-    if (gpsHeading !== null && Number.isFinite(Number(gpsHeading))) {
+    if (!simulationOn && gpsHeading !== null && Number.isFinite(Number(gpsHeading))) {
       return Number(gpsHeading)
     }
     return headingAlongRoute(
-      plan?.route?.geometry ?? [],
-      guidance.nav?.progressMeters ?? 0,
+      navigation.route?.geometry ?? plan?.route?.geometry ?? [],
+      navigation.nav?.progressMeters ?? 0,
     )
-  }, [journeyActive, tracking.heading, plan, guidance.nav?.progressMeters])
+  }, [
+    journeyActive,
+    simulationOn,
+    tracking.heading,
+    plan,
+    navigation.route,
+    navigation.nav?.progressMeters,
+  ])
 
-  const mapRoute = useMemo(
-    () => (plan?.route ? { ...plan.route, points: plan.points } : null),
-    [plan],
-  )
+  // While navigating, the map shows the live Valhalla line. The planned line is
+  // used until the navigation route arrives, so the map is never empty.
+  const mapRoute = useMemo(() => {
+    if (!plan?.route) return null
+    const geometry =
+      journeyActive && navigation.route?.geometry?.length > 1
+        ? navigation.route.geometry
+        : plan.route.geometry
+    return { ...plan.route, geometry, points: plan.points }
+  }, [plan, journeyActive, navigation.route])
 
   // Each new or changed route is stored in the account once (then updated), so
   // "My Routes" and the dashboard show real history that survives a refresh.
@@ -365,6 +389,9 @@ export default function RouteMapPage() {
       setDeliveredStops([])
       setDeliveredCount(0)
     }
+    // Speech needs this tap: Android Chrome blocks audio that is not user started.
+    navigation.prepare()
+    setSimulationOn(false)
     setJourneyDone(false)
     setJourneyError('')
     setJourneyMessage('')
@@ -383,6 +410,7 @@ export default function RouteMapPage() {
     setFollow(true)
     setTilted(false)
     setMapFull(false)
+    setSimulationOn(false)
   }
 
   /** On a phone, a tap on the map expands it to the whole screen. */
@@ -538,6 +566,9 @@ export default function RouteMapPage() {
    * Only the open stops are optimized, so a delivered stop cannot come back.
    */
   function handleDeviation(position, metres) {
+    // The Valhalla session reroutes through the open stops on its own. The
+    // optimizer replan is only a fallback for when navigation could not start.
+    if (navigation.route) return
     if (replanningRef.current) return
     replanFromPosition(position, metres)
   }
@@ -741,8 +772,8 @@ export default function RouteMapPage() {
             next={nextKey}
             traffic={live?.connected ? live.samples : []}
             live={
-              journeyActive && tracking.position
-                ? { lat: tracking.position.lat, lon: tracking.position.lon }
+              journeyActive && livePosition
+                ? { lat: livePosition.lat, lon: livePosition.lon }
                 : null
             }
             heading={navHeading}
@@ -756,24 +787,45 @@ export default function RouteMapPage() {
 
           {journeyActive && (
             <NavigationHud
-              nav={guidance.nav}
-              hasSteps={Array.isArray(plan.route.steps) && plan.route.steps.length > 0}
-              waiting={!tracking.position}
-              status={tracking.status}
-              accuracy={tracking.accuracy}
-              error={tracking.error}
+              nav={navigation.nav}
+              hasRoute={Boolean(navigation.route?.maneuvers?.length)}
+              state={navigation.state}
+              waiting={!livePosition}
+              status={simulationOn ? (livePosition ? 'tracking' : 'starting') : tracking.status}
+              accuracy={simulationOn ? 8 : tracking.accuracy}
+              error={navigation.error || tracking.error}
+              notice={navigation.notice}
+              rerouteFailed={navigation.rerouteFailed}
               nextStop={nextStop}
               remainingCount={remainingStops.length}
               deliveredCount={totalDelivered}
               totalCount={totalStops}
-              voiceOn={guidance.voiceEnabled}
-              voiceSupported={guidance.voiceSupported}
-              onToggleVoice={guidance.toggleVoice}
+              voiceOn={!navigation.muted}
+              voiceSupported={navigation.voiceSupported}
+              onToggleVoice={navigation.toggleVoice}
+              onRepeat={navigation.repeatInstruction}
+              onTestVoice={navigation.testVoice}
               follow={follow}
               onRecenter={recenterMap}
               onDeliver={markDelivered}
               onStop={stopJourney}
-              replanning={replanning}
+              onRetry={navigation.retry}
+              simulation={{
+                enabled: simulationOn,
+                playing: simulation.playing,
+                speed: simulation.speed,
+                offRoute: simulation.offRoute,
+                onToggle: () => setSimulationOn((value) => !value),
+                onPlay: simulation.play,
+                onPause: simulation.pause,
+                onReset: simulation.reset,
+                onSpeed: simulation.setSpeed,
+                onJump: () =>
+                  simulation.jumpToTurn(navigation.nav?.nextManeuver?.index >= 0
+                    ? navigation.nav.maneuvers[navigation.nav.nextManeuver.index]?.startMeters
+                    : 0),
+                onOffRoute: simulation.setOffRouteMode,
+              }}
               message={journeyMessage}
             />
           )}

@@ -9,6 +9,7 @@
     "cert": "bash scripts/dev-cert.sh",
     "build": "vite build",
     "lint": "eslint .",
+    "test": "node --test tests/*.js",
     "preview": "vite preview"
   },
   "dependencies": {
