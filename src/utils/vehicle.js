@@ -135,6 +135,36 @@ export function vehicleProblem(vehicle) {
 }
 
 /**
+ * Planner check: fuel details are optional. Only values the user entered are
+ * checked, so a route still works when mileage or price is missing.
+ */
+export function optionalVehicleProblem(vehicle) {
+  const details = modeDetails(vehicle?.mode)
+  if (!details.needsFuel) return ''
+
+  const fuel = FUELS[vehicle?.fuel]
+  if (!fuel) return 'Choose a fuel type for this vehicle.'
+
+  const efficiencyText = String(vehicle?.efficiency ?? '').trim()
+  if (efficiencyText) {
+    const efficiency = Number(efficiencyText)
+    if (!Number.isFinite(efficiency) || efficiency <= 0) {
+      return `Efficiency must be more than 0 ${fuel.efficiencyUnit}.`
+    }
+    if (efficiency > 200) return `Efficiency must be 200 ${fuel.efficiencyUnit} or less.`
+  }
+
+  const priceText = String(vehicle?.price ?? '').trim()
+  if (priceText) {
+    const price = Number(priceText)
+    if (!Number.isFinite(price) || price <= 0) return 'Price must be more than 0.'
+    if (price > 10000) return 'Price must be 10000 or less per unit.'
+  }
+
+  return ''
+}
+
+/**
  * consumption = kilometres / efficiency
  * cost        = consumption × price per litre, kg or kWh
  * Returns null for walking, and when the inputs are not usable yet.

@@ -1,0 +1,313 @@
+/* Google-Maps-style navigation overlay, drawn on top of the map stage. */
+
+.nav-hud {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+  font-family: var(--font-ui);
+}
+
+.nav-hud > * {
+  pointer-events: auto;
+}
+
+/* ---------------- Top instruction card ---------------- */
+
+.nav-hud__top {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top, 0px));
+  left: 12px;
+  right: 62px;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 10px 10px 10px;
+  background: rgba(255, 253, 246, 0.97);
+  border: 1px solid rgba(214, 140, 45, 0.35);
+  border-radius: 16px;
+  box-shadow: 0 14px 28px -18px rgba(60, 34, 6, 0.75);
+}
+
+.nav-hud__arrow {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 52px;
+  height: 52px;
+  color: #fffdf6;
+  background: #d9600a;
+  border-radius: 13px;
+}
+
+.nav-hud__arrow svg {
+  width: 34px;
+  height: 34px;
+}
+
+.nav-hud__copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-top: 1px;
+}
+
+.nav-hud__distance {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 21px;
+  font-weight: 800;
+  line-height: 1.05;
+  color: #b85f0f;
+}
+
+.nav-hud__text {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 750;
+  line-height: 1.3;
+  color: #3d2a12;
+  overflow-wrap: anywhere;
+}
+
+.nav-hud__sub {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: #8a6440;
+  overflow-wrap: anywhere;
+}
+
+.nav-hud__notice {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  font-weight: 650;
+  line-height: 1.35;
+  color: #8a4a06;
+}
+
+.nav-hud__voice {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  color: #8a5a2a;
+  background: #fff6e7;
+  border: 1.5px solid #f0dbb8;
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+.nav-hud__voice--on {
+  color: #fffdf6;
+  background: #2f7a45;
+  border-color: #2f7a45;
+}
+
+.nav-hud__voice:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.nav-hud__voice svg {
+  width: 21px;
+  height: 21px;
+}
+
+/* ---------------- Bottom journey bar ---------------- */
+
+.nav-hud__bottom {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: max(12px, calc(8px + env(safe-area-inset-bottom, 0px)));
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 12px;
+  background: rgba(255, 253, 246, 0.97);
+  border: 1px solid rgba(214, 140, 45, 0.35);
+  border-radius: 16px;
+  box-shadow: 0 14px 28px -18px rgba(60, 34, 6, 0.75);
+}
+
+.nav-hud__summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.nav-hud__stop {
+  min-width: 0;
+  flex: 1 1 160px;
+}
+
+.nav-hud__stop-label {
+  margin: 0;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #a9834f;
+}
+
+.nav-hud__stop-name {
+  margin: 1px 0 0;
+  font-size: 13.5px;
+  font-weight: 750;
+  line-height: 1.3;
+  color: #3d2a12;
+  overflow-wrap: anywhere;
+}
+
+.nav-hud__stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  font-size: 12px;
+  font-weight: 650;
+  color: #6b5137;
+  white-space: nowrap;
+}
+
+.nav-hud__stats strong {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 800;
+  color: #3d2a12;
+}
+
+.nav-hud__hint {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.35;
+  color: #8a6440;
+}
+
+.nav-hud__hint--voice {
+  color: #2f6b43;
+}
+
+.nav-hud__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.nav-hud__deliver,
+.nav-hud__recenter,
+.nav-hud__stop {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 9px 13px;
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  font-weight: 750;
+  border-radius: 11px;
+  cursor: pointer;
+}
+
+.nav-hud__deliver {
+  flex: 1 1 auto;
+  color: #fffdf6;
+  background: #e87516;
+  border: 0;
+  box-shadow: 0 10px 18px -14px rgba(200, 100, 10, 0.9);
+}
+
+.nav-hud__deliver:hover {
+  background: #f28c18;
+}
+
+.nav-hud__recenter {
+  color: #2a4d7a;
+  background: #eef4fc;
+  border: 1.5px solid #b8d0ee;
+}
+
+.nav-hud__stop {
+  color: #8a3c04;
+  background: #fff6e7;
+  border: 1.5px solid #f0d0a4;
+}
+
+.nav-hud__stop:hover {
+  background: #ffe9cc;
+}
+
+.nav-hud__deliver svg,
+.nav-hud__recenter svg,
+.nav-hud__stop svg {
+  width: 15px;
+  height: 15px;
+}
+
+.nav-hud__count {
+  margin: 0;
+  font-size: 10.5px;
+  color: #9a7b52;
+}
+
+/* ---------------- Small phones ---------------- */
+
+@media (max-width: 520px) {
+  .nav-hud__top {
+    left: 10px;
+    right: 58px;
+    gap: 8px;
+    padding: 8px;
+  }
+
+  .nav-hud__arrow {
+    width: 46px;
+    height: 46px;
+  }
+
+  .nav-hud__arrow svg {
+    width: 29px;
+    height: 29px;
+  }
+
+  .nav-hud__distance {
+    font-size: 19px;
+  }
+
+  .nav-hud__text {
+    font-size: 13px;
+  }
+
+  .nav-hud__voice {
+    width: 42px;
+    height: 42px;
+  }
+
+  .nav-hud__bottom {
+    left: 10px;
+    right: 10px;
+    padding: 9px 10px;
+    gap: 6px;
+  }
+
+  .nav-hud__stats {
+    font-size: 11.5px;
+    gap: 3px 8px;
+  }
+
+  .nav-hud__buttons {
+    gap: 6px;
+  }
+
+  .nav-hud__deliver,
+  .nav-hud__stop,
+  .nav-hud__recenter {
+    padding: 8px 11px;
+    font-size: 12px;
+  }
+}

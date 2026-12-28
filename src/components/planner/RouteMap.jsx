@@ -31,11 +31,10 @@ const FIT_PADDING = 72
 /** Minimum gap between two markers, in screen pixels. */
 const MARKER_GAP = 30
 
+const ORIGINAL_SOURCE = 'original-route'
+const ORIGINAL_LAYER = 'original-route-line'
 const ROUTE_SOURCE = 'planned-route'
 const ROUTE_LAYER = 'planned-route-line'
-const ZONE_SOURCE = 'condition-zone'
-const ZONE_FILL_LAYER = 'condition-zone-fill'
-const ZONE_LINE_LAYER = 'condition-zone-line'
 const TRAFFIC_SOURCE = 'live-traffic'
 const TRAFFIC_LAYER = 'live-traffic-points'
 const NO_DONE = []
@@ -46,37 +45,9 @@ const EMPTY_ROUTE = {
   geometry: { type: 'LineString', coordinates: [] },
 }
 
-const EMPTY_ZONE = {
-  type: 'Feature',
-  properties: {},
-  geometry: { type: 'Polygon', coordinates: [] },
-}
-
 const EMPTY_TRAFFIC = {
   type: 'FeatureCollection',
   features: [],
-}
-
-/** A small geographic circle around the simulated road stretch. */
-function zoneFeature(condition) {
-  const lat = Number(condition?.lat)
-  const lon = Number(condition?.lon)
-  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return EMPTY_ZONE
-  const radius = Math.max(20, Math.min(1200, Number(condition.radiusMeters) || 100))
-  const ring = []
-  const points = 48
-  for (let i = 0; i <= points; i += 1) {
-    const angle = (i / points) * Math.PI * 2
-    const dLat = (radius * Math.cos(angle)) / 111320
-    const dLon =
-      (radius * Math.sin(angle)) / (111320 * Math.cos((lat * Math.PI) / 180) || 1)
-    ring.push([lon + dLon, lat + dLat])
-  }
-  return {
-    type: 'Feature',
-    properties: { closed: Boolean(condition.closed) },
-    geometry: { type: 'Polygon', coordinates: [ring] },
-  }
 }
 
 /** One marker per place, so a repeated location never stacks two pins. */
@@ -131,12 +102,12 @@ function spreadPositions(map, points) {
 }
 
 /** A compact circular marker: a numbered stop, or a dot for the start. */
-function markerElement(point, isDone = false) {
+function markerElement(point, isDone = false, isNext = false) {
   const element = document.createElement('span')
   const isStart = point.kind === 'start'
   element.className = `route-map__mark${isStart ? ' route-map__mark--start' : ''}${
     isDone ? ' route-map__mark--done' : ''
-  }`
+  }${isNext ? ' route-map__mark--next' : ''}`
   element.title = point.label || point.name
 
   if (isStart) {
@@ -150,37 +121,24 @@ function markerElement(point, isDone = false) {
   return element
 }
 
-/** Top-down delivery bike for the DEMO marker, pointing north at 0 degrees. */
-function demoBikeElement() {
-  const element = document.createElement('span')
-  element.className = 'route-map__bike'
-  element.title = 'Demo delivery bike — simulated movement on the planned road route (not real GPS)'
-  element.innerHTML = `
-    <svg viewBox="0 0 36 44" width="34" height="42" aria-hidden="true">
-      <ellipse cx="18" cy="41" rx="11" ry="3" fill="rgba(74,46,14,0.22)" />
-      <rect x="14.2" y="2" width="7.6" height="10" rx="3.8" fill="#3d2a12" />
-      <rect x="14.2" y="31" width="7.6" height="10" rx="3.8" fill="#3d2a12" />
-      <path d="M18 8c4.8 0 7.8 3.2 7.8 8v12.5c0 4-2.8 6.7-7.8 6.7s-7.8-2.7-7.8-6.7V16c0-4.8 3-8 7.8-8Z" fill="#f28c18" stroke="#fff7e6" stroke-width="1.8" />
-      <path d="M10.5 17.5h15" stroke="#4a2e0e" stroke-width="2.6" stroke-linecap="round" />
-      <rect x="11.5" y="20" width="13" height="11" rx="2.8" fill="#ffcf6a" stroke="#b35a0c" stroke-width="1.2" />
-      <circle cx="18" cy="25.5" r="2.6" fill="#e87516" />
-      <circle cx="18" cy="14.5" r="4.2" fill="#fff4d6" stroke="#4a2e0e" stroke-width="1.2" />
-      <path d="M14.6 14.2a3.6 3.6 0 0 1 6.8 0" fill="#e87516" />
-    </svg>`
-  return element
-}
-
-function popupContent(point) {
+function popupContent(point, isNext = false) {
   const wrap = document.createElement('div')
   const title = document.createElement('strong')
-  title.textContent = point.kind === 'start' ? 'Start' : `Stop ${point.order}`
+  title.textContent =
+    point.kind === 'start'
+      ? point.key === 'current'
+        ? 'Your location'
+        : 'Start'
+      : isNext
+        ? `Stop ${point.order} · Next stop`
+        : `Stop ${point.order}`
   wrap.appendChild(title)
 
   const name = document.createElement('p')
   name.textContent = point.name || point.label
   wrap.appendChild(name)
 
-  if (point.name && point.label) {
+  if (point.name && point.label && point.name !== point.label) {
     const detail = document.createElement('p')
     detail.className = 'route-map__popup-detail'
     detail.textContent = point.label
@@ -192,13 +150,21 @@ function popupContent(point) {
 
 export default function RouteMap({
   route,
+  originalGeometry = NO_DONE,
+  showOriginal = true,
+  showOptimized = true,
   focus = null,
   live = null,
   done = NO_DONE,
-  condition = null,
+  next = null,
   traffic = [],
-  picking = false,
-  onPick = null,
+  heading = null,
+  navigation = false,
+  follow = true,
+  followKey = 0,
+  tilt = 0,
+  onMapClick = null,
+  onFollowBreak = null,
 }) {
   const containerRef = useRef(null)
   const mapRef = useRef(null)
@@ -207,7 +173,9 @@ export default function RouteMap({
   const liveMarkerRef = useRef(null)
   // Latest live data, read when the marker is created.
   const latestLive = useRef(live)
-  const latestOnPick = useRef(onPick)
+  const onMapClickRef = useRef(onMapClick)
+  const onFollowBreakRef = useRef(onFollowBreak)
+  const navigationRef = useRef(navigation)
   const [loaded, setLoaded] = useState(false)
 
   useEffect(() => {
@@ -215,8 +183,16 @@ export default function RouteMap({
   }, [live])
 
   useEffect(() => {
-    latestOnPick.current = onPick
-  }, [onPick])
+    onMapClickRef.current = onMapClick
+  }, [onMapClick])
+
+  useEffect(() => {
+    onFollowBreakRef.current = onFollowBreak
+  }, [onFollowBreak])
+
+  useEffect(() => {
+    navigationRef.current = navigation
+  }, [navigation])
 
   const points = useMemo(() => route?.points ?? [], [route])
   const geometry = useMemo(() => route?.geometry ?? [], [route])
@@ -224,6 +200,10 @@ export default function RouteMap({
   const routeLine = useMemo(
     () => geometry.map((point) => [point.lon, point.lat]),
     [geometry],
+  )
+  const originalLine = useMemo(
+    () => (originalGeometry ?? []).map((point) => [point.lon, point.lat]),
+    [originalGeometry],
   )
 
   // The map itself is created once; data and camera are handled below.
@@ -235,19 +215,51 @@ export default function RouteMap({
       center: DEFAULT_CENTER,
       zoom: DEFAULT_ZOOM,
       scrollZoom: false,
-      dragRotate: false,
+      dragRotate: true,
+      pitchWithRotate: true,
       attributionControl: false,
     })
 
-    map.touchZoomRotate.disableRotation()
-    map.addControl(new NavigationControl({ showCompass: false }), 'top-right')
+    // 360° view: drag with the right mouse button (or twist with two fingers on
+    // a phone) to rotate the map. The compass resets north and also tilts it.
+    map.addControl(new NavigationControl({ showCompass: true, visualizePitch: true }), 'top-right')
     // The style carries its own OpenFreeMap / OpenStreetMap attribution.
     map.addControl(new AttributionControl({ compact: false }), 'bottom-right')
+
+    // A tap on the map itself (not on a stop pin or a control) is reported so
+    // the phone can expand the map to the whole screen.
+    map.on('click', (event) => {
+      const target = event.originalEvent?.target
+      if (target?.closest?.('.maplibregl-marker, .maplibregl-popup, .maplibregl-ctrl')) return
+      onMapClickRef.current?.(event)
+    })
+
+    // Panning away during navigation pauses the follow camera.
+    map.on('dragstart', (event) => {
+      if (event.originalEvent && navigationRef.current) onFollowBreakRef.current?.()
+    })
 
     // "style.load" (unlike "load") does not wait for a rendered frame, so the
     // route still appears when the page was opened in a background tab.
     const init = () => {
       if (cancelled) return
+      // Original route stays underneath in muted red with a dashed line, so
+      // shared road stretches show the optimized green line without clutter.
+      if (!map.getSource(ORIGINAL_SOURCE)) {
+        map.addSource(ORIGINAL_SOURCE, { type: 'geojson', data: EMPTY_ROUTE })
+        map.addLayer({
+          id: ORIGINAL_LAYER,
+          type: 'line',
+          source: ORIGINAL_SOURCE,
+          layout: { 'line-cap': 'round', 'line-join': 'round' },
+          paint: {
+            'line-color': '#a96054',
+            'line-width': 5,
+            'line-opacity': 0.8,
+            'line-dasharray': [2, 1.4],
+          },
+        })
+      }
       if (!map.getSource(ROUTE_SOURCE)) {
         map.addSource(ROUTE_SOURCE, { type: 'geojson', data: EMPTY_ROUTE })
         map.addLayer({
@@ -255,29 +267,7 @@ export default function RouteMap({
           type: 'line',
           source: ROUTE_SOURCE,
           layout: { 'line-cap': 'round', 'line-join': 'round' },
-          paint: { 'line-color': '#e87516', 'line-width': 6 },
-        })
-      }
-      if (!map.getSource(ZONE_SOURCE)) {
-        map.addSource(ZONE_SOURCE, { type: 'geojson', data: EMPTY_ZONE })
-        map.addLayer({
-          id: ZONE_FILL_LAYER,
-          type: 'fill',
-          source: ZONE_SOURCE,
-          paint: {
-            'fill-color': ['case', ['==', ['get', 'closed'], true], '#c0391b', '#f59e0b'],
-            'fill-opacity': 0.18,
-          },
-        })
-        map.addLayer({
-          id: ZONE_LINE_LAYER,
-          type: 'line',
-          source: ZONE_SOURCE,
-          paint: {
-            'line-color': ['case', ['==', ['get', 'closed'], true], '#b3311a', '#d97706'],
-            'line-width': 2.5,
-            'line-dasharray': [2, 1.6],
-          },
+          paint: { 'line-color': '#2f8a4c', 'line-width': 5.5 },
         })
       }
       // One dot per real TomTom sample point, coloured by its condition.
@@ -328,12 +318,19 @@ export default function RouteMap({
     }
   }, [])
 
-  // Draw the road line exactly as the router returned it.
+  // Draw both road lines exactly as the router returned them.
   useEffect(() => {
     const map = mapRef.current
     if (!map || !loaded) return
-    const source = map.getSource(ROUTE_SOURCE)
-    source?.setData({
+    map.getSource(ORIGINAL_SOURCE)?.setData({
+      type: 'Feature',
+      properties: {},
+      geometry: {
+        type: 'LineString',
+        coordinates: originalLine.length > 1 ? originalLine : [],
+      },
+    })
+    map.getSource(ROUTE_SOURCE)?.setData({
       type: 'Feature',
       properties: {},
       geometry: {
@@ -341,15 +338,19 @@ export default function RouteMap({
         coordinates: routeLine.length > 1 ? routeLine : [],
       },
     })
-  }, [routeLine, loaded])
+  }, [routeLine, originalLine, loaded])
 
-  // Show the simulated road stretch as a small circle on the map.
-  const zone = useMemo(() => zoneFeature(condition), [condition])
+  // Route toggles hide or show each line without reloading the map.
   useEffect(() => {
     const map = mapRef.current
     if (!map || !loaded) return
-    map.getSource(ZONE_SOURCE)?.setData(zone)
-  }, [zone, loaded])
+    if (map.getLayer(ORIGINAL_LAYER)) {
+      map.setLayoutProperty(ORIGINAL_LAYER, 'visibility', showOriginal ? 'visible' : 'none')
+    }
+    if (map.getLayer(ROUTE_LAYER)) {
+      map.setLayoutProperty(ROUTE_LAYER, 'visibility', showOptimized ? 'visible' : 'none')
+    }
+  }, [showOriginal, showOptimized, loaded])
 
   // Draw exactly the points TomTom answered for, nothing more.
   const trafficData = useMemo(
@@ -382,27 +383,6 @@ export default function RouteMap({
     map.getSource(TRAFFIC_SOURCE)?.setData(trafficData)
   }, [trafficData, loaded])
 
-  // While picking, each map click reports a coordinate so the page can snap it
-  // to the nearest point of the route line.
-  useEffect(() => {
-    const map = mapRef.current
-    if (!map || !loaded) return undefined
-    const canvas = map.getCanvas()
-    if (!picking) {
-      canvas.style.cursor = ''
-      return undefined
-    }
-    canvas.style.cursor = 'crosshair'
-    const handleClick = (event) => {
-      latestOnPick.current?.({ lat: event.lngLat.lat, lon: event.lngLat.lng })
-    }
-    map.on('click', handleClick)
-    return () => {
-      map.off('click', handleClick)
-      canvas.style.cursor = ''
-    }
-  }, [picking, loaded])
-
   // Markers, spread apart where stops would cover one another.
   useEffect(() => {
     const map = mapRef.current
@@ -417,13 +397,18 @@ export default function RouteMap({
     popupRef.current = popup
 
     markersRef.current = markers.map((point) => {
-      const element = markerElement(point, done.includes(point.key))
+      const isDone = done.includes(point.key)
+      const isNext = next === point.key
+      const element = markerElement(point, isDone, isNext)
       const marker = new Marker({ element, anchor: 'center' })
         .setLngLat([point.lon, point.lat])
         .addTo(map)
 
       const show = () => {
-        popup.setLngLat(marker.getLngLat()).setDOMContent(popupContent(point)).addTo(map)
+        popup
+          .setLngLat(marker.getLngLat())
+          .setDOMContent(popupContent(point, isNext))
+          .addTo(map)
       }
       element.addEventListener('mouseenter', show)
       element.addEventListener('focus', show)
@@ -453,7 +438,7 @@ export default function RouteMap({
       popup.remove()
       popupRef.current = null
     }
-  }, [markers, loaded, done])
+  }, [markers, loaded, done, next])
 
   // Frame the start, every stop and the complete road line, and keep doing so
   // whenever the map is resized.
@@ -462,6 +447,8 @@ export default function RouteMap({
     if (!map || !loaded || !markers.length) return undefined
     // A focused stop keeps the camera on itself; refitting would undo the zoom.
     if (focus) return undefined
+    // During navigation the follow camera owns the view.
+    if (navigation) return undefined
 
     const fit = () => {
       // A hidden tab can report a zero-sized canvas; fitting then would zoom
@@ -472,6 +459,7 @@ export default function RouteMap({
       const bounds = new LngLatBounds()
       markers.forEach((point) => bounds.extend([point.lon, point.lat]))
       routeLine.forEach((coordinate) => bounds.extend(coordinate))
+      originalLine.forEach((coordinate) => bounds.extend(coordinate))
 
       if (bounds.isEmpty()) {
         map.jumpTo({ center: [markers[0].lon, markers[0].lat], zoom: 15 })
@@ -499,12 +487,10 @@ export default function RouteMap({
       map.off('resize', fit)
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [markers, routeLine, loaded, focus])
+  }, [markers, routeLine, originalLine, loaded, focus, navigation])
 
-  // The driver's position: a blue dot for real GPS, a rotating delivery bike
-  // for demo mode. Demo movement is clearly separate from real GPS.
+  // The driver's real GPS position, when the device provides one.
   const liveOn = Boolean(live)
-  const liveSimulated = Boolean(live?.simulated)
   useEffect(() => {
     const map = mapRef.current
     const current = latestLive.current
@@ -514,19 +500,12 @@ export default function RouteMap({
       return undefined
     }
 
-    const element = liveSimulated
-      ? demoBikeElement()
-      : Object.assign(document.createElement('span'), {
-          className: 'route-map__live',
-          title: 'Your GPS position',
-        })
-
-    const marker = new Marker({
-      element,
-      anchor: 'center',
-      rotation: liveSimulated ? ((current.heading ?? 0) * 180) / Math.PI : 0,
-      rotationAlignment: 'map',
+    const element = Object.assign(document.createElement('span'), {
+      className: 'route-map__live',
+      title: 'Your location from this device',
     })
+
+    const marker = new Marker({ element, anchor: 'center' })
       .setLngLat([current.lon, current.lat])
       .addTo(map)
 
@@ -535,17 +514,49 @@ export default function RouteMap({
       marker.remove()
       if (liveMarkerRef.current === marker) liveMarkerRef.current = null
     }
-  }, [loaded, liveOn, liveSimulated])
+  }, [loaded, liveOn])
 
   // Move the existing marker on each update without recreating it.
   useEffect(() => {
     const marker = liveMarkerRef.current
     if (!marker || !live) return
     marker.setLngLat([live.lon, live.lat])
-    if (live.simulated) {
-      marker.setRotation(((live.heading ?? 0) * 180) / Math.PI)
-    }
   }, [live])
+
+  // 3D toggle: eases the map flat or tilted. During navigation the follow
+  // camera below owns the pitch.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !loaded) return
+    if (navigation && follow) return
+    if (Math.abs(map.getPitch() - tilt) < 0.5) return
+    map.easeTo({ pitch: tilt, duration: 450 })
+  }, [tilt, loaded, navigation, follow])
+
+  // Navigation camera: keeps the driver centred, heading up (a full 360°
+  // rotation as the phone turns) and tilted, like a turn-by-turn map app.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !loaded || !navigation || !follow || !live) return
+    const lat = Number(live.lat)
+    const lon = Number(live.lon)
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return
+    const bearing =
+      heading !== null && Number.isFinite(Number(heading))
+        ? Number(heading)
+        : map.getBearing()
+    const height = map.getContainer().clientHeight || 0
+    const topPad = Math.min(170, Math.round(height * 0.2))
+    const bottomPad = Math.min(240, Math.round(height * 0.3))
+    map.easeTo({
+      center: [lon, lat],
+      zoom: Math.max(map.getZoom(), 16.8),
+      bearing,
+      pitch: tilt,
+      padding: { top: topPad, bottom: bottomPad, left: 0, right: 0 },
+      duration: 850,
+    })
+  }, [navigation, follow, followKey, loaded, live, heading, tilt])
 
   // Picking a stop pans the map to it and leaves every other marker and the
   // whole route line in place.
@@ -559,5 +570,5 @@ export default function RouteMap({
     })
   }, [focus, loaded])
 
-  return <div className="route-map" ref={containerRef} role="region" aria-label="Planned route map" />
+  return <div className="route-map" ref={containerRef} role="region" aria-label="Route map" />
 }

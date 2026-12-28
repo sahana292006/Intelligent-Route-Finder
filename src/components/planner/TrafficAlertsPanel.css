@@ -1,0 +1,503 @@
+/* Traffic & Road Alerts: one simple card, warm cream and orange accents. */
+
+.traffic {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 20px;
+  border-top: 1px solid rgba(194, 92, 12, 0.12);
+}
+
+.traffic__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.traffic__title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.traffic__icon {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  color: #c2700f;
+}
+
+.traffic__icon svg {
+  width: 20px;
+  height: 20px;
+}
+
+.traffic__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 800;
+  color: #4a2e0e;
+}
+
+.traffic__live-pill {
+  padding: 3px 9px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: #1f6b34;
+  background: #dff2e2;
+  border: 1px solid #a9d8b5;
+  border-radius: 999px;
+}
+
+.traffic__hint {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #7a5f3c;
+}
+
+.traffic__check {
+  align-self: flex-start;
+  padding: 10px 16px;
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 700;
+  color: #a64e0a;
+  background: #fff1c9;
+  border: 1px solid rgba(194, 92, 12, 0.3);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background var(--transition);
+}
+
+.traffic__check:hover:not(:disabled) {
+  background: #ffe6a5;
+}
+
+.traffic__check:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.traffic__note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #8a6440;
+}
+
+.traffic__error {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 650;
+  line-height: 1.45;
+  color: #a3271d;
+}
+
+.traffic__error svg {
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+  margin-top: 1px;
+}
+
+.traffic__unavailable,
+.traffic__card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid #e4d6bd;
+  border-radius: 13px;
+  background: #fffdf8;
+}
+
+.traffic__unavailable {
+  background: #f7f2e9;
+  border-color: #d8cdbd;
+}
+
+.traffic__card--light {
+  background: #f4faf0;
+  border-color: #bcdcb1;
+}
+
+.traffic__card--moderate {
+  background: #fff8ec;
+  border-color: #f0b25c;
+}
+
+.traffic__card--heavy {
+  background: #fdf1ec;
+  border-color: #e2b0a6;
+}
+
+.traffic__status {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+}
+
+.traffic__dot {
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+  margin-top: 4px;
+  border-radius: 50%;
+}
+
+.traffic__dot--light {
+  background: #2e8646;
+}
+
+.traffic__dot--moderate {
+  background: #e87516;
+}
+
+.traffic__dot--heavy {
+  background: #c0391b;
+}
+
+.traffic__status-copy {
+  min-width: 0;
+}
+
+.traffic__status-label {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 800;
+  line-height: 1.3;
+  color: #3a2a12;
+}
+
+.traffic__status-hint {
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #7a5f3c;
+}
+
+.traffic__clear {
+  margin: 0;
+  padding: 6px 9px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #245a2c;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid #bcdcb1;
+  border-radius: 8px;
+}
+
+.traffic__closure {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 0;
+  padding: 8px 9px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #8f2317;
+  background: #fde8df;
+  border: 1px solid #e2b0a6;
+  border-radius: 8px;
+}
+
+.traffic__closure svg {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  margin-top: 1px;
+}
+
+.traffic__legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px;
+  margin: 0;
+  font-size: 11px;
+  color: #6f5736;
+}
+
+.traffic__legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.traffic__legend-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.traffic__legend-dot--light {
+  background: #2e8646;
+}
+
+.traffic__legend-dot--moderate {
+  background: #e87516;
+}
+
+.traffic__legend-dot--heavy {
+  background: #c0391b;
+}
+
+.traffic__legend-dot--closure {
+  background: #8a1c0c;
+}
+
+.traffic__legend-note {
+  color: #9a7b52;
+}
+
+.traffic__details summary {
+  padding: 3px 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: #8a6440;
+  cursor: pointer;
+}
+
+.traffic__details[open] summary {
+  margin-bottom: 6px;
+}
+
+.traffic__stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+  margin: 0 0 8px;
+}
+
+.traffic__stats div {
+  padding: 7px 9px;
+  background: rgba(255, 255, 255, 0.76);
+  border: 1px solid rgba(194, 92, 12, 0.14);
+  border-radius: 9px;
+}
+
+.traffic__stats dt {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #9a7b52;
+}
+
+.traffic__stats dd {
+  margin: 3px 0 0;
+  font-size: 13px;
+  font-weight: 800;
+  color: #3a2a12;
+}
+
+.traffic__samples {
+  margin: 0 0 7px;
+  padding-left: 16px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: #5a4630;
+}
+
+/* ---------------- Alternative route ---------------- */
+
+.alt {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin-top: 2px;
+  padding: 12px;
+  background: #fff9e6;
+  border: 1px solid #efd39b;
+  border-radius: 13px;
+}
+
+.alt__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.alt__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 800;
+  color: #4a2e0e;
+}
+
+.alt__badge {
+  padding: 3px 8px;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #8a4a06;
+  background: #ffe8bd;
+  border: 1px solid #efc178;
+  border-radius: 999px;
+}
+
+.alt__closure-note {
+  margin: 0;
+  padding: 7px 9px;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.45;
+  color: #245a2c;
+  background: #eef7ea;
+  border: 1px solid #cfe6c9;
+  border-radius: 8px;
+}
+
+.alt__compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9px;
+}
+
+.alt__col {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 10px;
+  background: rgba(255, 255, 255, 0.76);
+  border: 1px solid rgba(194, 92, 12, 0.14);
+  border-radius: 10px;
+}
+
+.alt__col:last-child {
+  background: #fffdf6;
+  border-color: rgba(232, 117, 22, 0.42);
+}
+
+.alt__col-head {
+  margin: 0;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #a9834f;
+}
+
+.alt__metric {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  margin: 0;
+  font-size: 12px;
+  color: #8a6440;
+}
+
+.alt__metric strong {
+  font-size: 13px;
+  font-weight: 800;
+  color: #4a2e0e;
+  text-align: right;
+}
+
+.alt__changes {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0;
+}
+
+.alt__changes div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.alt__changes dt {
+  margin: 0;
+  font-size: 12px;
+  color: #7a5f3c;
+}
+
+.alt__changes dd {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 800;
+  color: #4a2e0e;
+}
+
+.alt__good {
+  color: #2e7d32 !important;
+}
+
+.alt__bad {
+  color: #b3261e !important;
+}
+
+.alt__warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 650;
+  line-height: 1.45;
+  color: #a3271d;
+}
+
+.alt__warning svg {
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+  margin-top: 1px;
+}
+
+.alt__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.alt__apply,
+.alt__keep {
+  flex: 1 1 140px;
+  padding: 10px 12px;
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  font-weight: 700;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.alt__apply {
+  color: #fffdf6;
+  background: #e87516;
+  border: 0;
+}
+
+.alt__apply:hover {
+  background: #f28c18;
+}
+
+.alt__keep {
+  color: #8a5a2a;
+  background: #fffdf8;
+  border: 1px solid rgba(194, 92, 12, 0.28);
+}
+
+.alt__keep:hover {
+  background: #fff1d2;
+}
+
+@media (max-width: 420px) {
+  .alt__compare {
+    grid-template-columns: 1fr;
+  }
+}

@@ -275,7 +275,7 @@ export default function DashboardPage() {
                         <span>
                           <FuelIcon />
                           {journey.energyCost === null || journey.energyCost === undefined
-                            ? 'No fuel'
+                            ? 'Not calculated'
                             : formatMoney(journey.energyCost)}
                         </span>
                       </div>

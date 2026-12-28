@@ -151,7 +151,7 @@
 }
 
 .mode-picker__fuel {
-  margin-top: 2px;
+  margin-top: 14px;
 }
 
 .mode-picker__fuel-head {
@@ -288,6 +288,11 @@
 
   .mode-picker__inputs {
     grid-template-columns: 1fr;
+  }
+
+  .fuel-chip {
+    min-height: 40px;
+    padding: 8px 14px;
   }
 }
 

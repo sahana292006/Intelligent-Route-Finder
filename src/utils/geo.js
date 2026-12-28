@@ -1,5 +1,19 @@
 /** Small geodesy helpers. No map service is called for any of these. */
 
+/**
+ * Browsers share the device location only on a secure address (https://) or on
+ * localhost. A phone that opens http://192.168.x.x:5173 gets no GPS at all, so
+ * the app says why instead of showing a misleading "permission denied".
+ */
+export const LOCATION_NEEDS_HTTPS =
+  'This address is not secure, so the browser will not share your location. Location works only on https:// or on localhost. Start the app with "npm run dev:phone" and open the https:// address shown on this computer.'
+
+export function secureContextProblem() {
+  if (typeof window === 'undefined') return ''
+  if (window.isSecureContext) return ''
+  return LOCATION_NEEDS_HTTPS
+}
+
 const EARTH_RADIUS = 6371008.8
 const toRad = (degrees) => (degrees * Math.PI) / 180
 const toDeg = (radians) => (radians * 180) / Math.PI

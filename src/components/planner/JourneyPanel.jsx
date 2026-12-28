@@ -1,257 +1,186 @@
 import {
   AlertIcon,
   CheckIcon,
-  ClockIcon,
-  CrosshairIcon,
   FlagIcon,
   PlayIcon,
-  RoadIcon,
+  StopIcon,
 } from '../icons'
-import { formatMoney } from '../../utils/vehicle'
 import './JourneyPanel.css'
-
-function formatDistance(meters) {
-  if (!Number.isFinite(meters)) return '—'
-  if (meters < 1000) return `${Math.round(meters)} m`
-  const kilometres = meters / 1000
-  return `${kilometres.toFixed(kilometres < 10 ? 1 : 0)} km`
-}
-
-function formatDuration(seconds) {
-  if (!Number.isFinite(seconds)) return '—'
-  if (seconds <= 0) return '0 min'
-  const minutes = Math.max(1, Math.round(seconds / 60))
-  if (minutes < 60) return `${minutes} min`
-  const hours = Math.floor(minutes / 60)
-  const rest = minutes % 60
-  return rest ? `${hours} h ${rest} min` : `${hours} h`
-}
 
 const STATUS_LABELS = {
   idle: 'Not started',
-  starting: 'Asking for GPS…',
-  tracking: 'Live GPS',
-  denied: 'GPS blocked',
-  error: 'GPS problem',
-  unsupported: 'GPS not supported',
+  starting: 'Getting location…',
+  tracking: 'Live location',
+  inaccurate: 'Weak GPS signal',
+  denied: 'Location blocked',
+  insecure: 'Location needs HTTPS',
+  error: 'Location unavailable',
+  unsupported: 'Location not supported',
 }
 
 /**
- * Start, watch and finish a journey with real GPS tracking.
+ * Start Live Journey: real device location while the delivery run is active,
+ * with manual confirmation of every delivery. A missing or weak GPS signal
+ * never blocks the route or the delivery confirmations.
  */
 export default function JourneyPanel({
   active,
+  done,
   status,
   position,
   accuracy,
-  deviation,
-  threshold,
-  onThresholdChange,
+  replanning,
+  message,
+  error,
   onStart,
   onStop,
   onDeliver,
   nextStop,
   remainingCount,
   deliveredCount,
-  replanning,
-  message,
-  error,
-  logs,
-  remainingDistance,
-  remainingSeconds,
-  remainingEnergy,
+  totalCount,
 }) {
-  const deviating =
-    Number.isFinite(deviation) && Number.isFinite(threshold) && deviation > threshold
-  const progress = deliveredCount + remainingCount > 0
-    ? Math.round((deliveredCount / (deliveredCount + remainingCount)) * 100)
-    : 0
+  const progress =
+    totalCount > 0 ? Math.round((deliveredCount / totalCount) * 100) : 0
+  const weak =
+    active && status === 'inaccurate' && Number.isFinite(accuracy) && accuracy > 100
 
   return (
     <section className="journey" aria-labelledby="journey-title">
       <div className="journey__head">
-        <p className="map-screen__label" id="journey-title">
-          Live GPS journey
-        </p>
+        <div className="journey__title-wrap">
+          <span className="journey__icon" aria-hidden="true">
+            <PlayIcon />
+          </span>
+          <h2 className="journey__title" id="journey-title">
+            Start Live Journey
+          </h2>
+        </div>
         {active && (
-          <span className="journey__status">
+          <span className={`journey__status journey__status--${status}`}>
             <span className="journey__dot" aria-hidden="true" />
-            {STATUS_LABELS[status] ?? status}
+            {STATUS_LABELS[status] ?? 'Live location'}
           </span>
         )}
       </div>
 
       {!active && (
         <>
-          <p className="journey__hint">
-            Real GPS tracking, separate from Demo mode. Start the journey to watch your
-            device position against this route. If you move away by more than your limit,
-            the rest of the route is recalculated from where you are.
+          {done ? (
+            <p className="journey__done" role="status">
+              <CheckIcon />
+              Journey complete. All deliveries are completed.
+            </p>
+          ) : (
+            <p className="journey__hint">
+              Start navigation for turn-by-turn directions. Voice tells you left, right and
+              the distance to each turn.
+            </p>
+          )}
+
+          <button
+            type="button"
+            className="journey__start-btn"
+            onClick={onStart}
+          >
+            <PlayIcon />
+            Start journey
+          </button>
+
+          <p className="journey__note">
+            This uses your device location. If location is not available, you can still
+            follow the route and confirm deliveries manually.
           </p>
-
-          <label className="journey__threshold">
-            <span>Deviation alert after</span>
-            <input
-              className="journey__threshold-input"
-              type="number"
-              min="20"
-              max="1000"
-              step="10"
-              inputMode="numeric"
-              value={threshold}
-              onChange={(event) => onThresholdChange(event.target.value)}
-              aria-label="Deviation distance in metres"
-            />
-            <span>m</span>
-          </label>
-
-          <div className="journey__start">
-            <button type="button" className="journey__btn journey__btn--primary" onClick={onStart}>
-              <PlayIcon />
-              Start journey
-            </button>
-          </div>
         </>
       )}
 
       {active && (
         <>
-          <dl className="journey__live">
-            <div>
-              <dt>
-                <CrosshairIcon /> From the route
-              </dt>
-              <dd>{Number.isFinite(deviation) ? `${Math.round(deviation)} m` : '—'}</dd>
-            </div>
-            <div>
-              <dt>GPS accuracy</dt>
-              <dd>±{Math.round(accuracy)} m</dd>
-            </div>
-            <div>
-              <dt>
-                <FlagIcon /> Delivered
-              </dt>
-              <dd>
-                {deliveredCount} / {deliveredCount + remainingCount}
-              </dd>
-            </div>
-          </dl>
-
-          <div
-            className="journey__progress"
-            role="progressbar"
-            aria-valuemin="0"
-            aria-valuemax="100"
-            aria-valuenow={progress}
-            aria-label="Stops delivered"
-          >
-            <span style={{ width: `${progress}%` }} />
-          </div>
-
-          {replanning ? (
-            <p className="journey__banner" role="status">
-              <span className="journey__spinner" aria-hidden="true" />
-              You have moved away from the planned route. Finding a better route…
-            </p>
-          ) : (
-            deviating && (
-              <p className="journey__banner" role="status">
-                <AlertIcon />
-                You are {Math.round(deviation)} m from the plan. The route will be
-                recalculated if this continues.
-              </p>
-            )
-          )}
-
-          {message && !replanning && (
-            <p className="journey__message">
-              <CheckIcon />
-              {message}
-            </p>
-          )}
-
           {error && (
             <p className="journey__error" role="alert">
               <AlertIcon />
-              {error}
+              <span>
+                {error} You can still follow the route and confirm deliveries manually.
+              </span>
+            </p>
+          )}
+
+          {weak && !error && (
+            <p className="journey__banner" role="status">
+              <AlertIcon />
+              <span>
+                Your location is only accurate to about ±{Math.round(accuracy)} m. Move to an
+                open area for a better signal. You can still confirm deliveries manually.
+              </span>
+            </p>
+          )}
+
+          {replanning && (
+            <p className="journey__banner" role="status">
+              <span className="journey__spinner" aria-hidden="true" />
+              You moved away from the route. Updating the rest of the journey…
+            </p>
+          )}
+
+          {message && !replanning && (
+            <p className="journey__message" role="status">
+              <CheckIcon />
+              {message}
             </p>
           )}
 
           {nextStop ? (
             <div className="journey__next">
               <div className="journey__next-copy">
-                <p className="journey__next-label">Next stop</p>
+                <p className="journey__next-label">Current stop</p>
                 <p className="journey__next-name">
-                  <span className="journey__next-num">{deliveredCount + 1}</span>
+                  <span className="journey__next-num">{nextStop.order}</span>
                   {nextStop.name || nextStop.label}
+                </p>
+                <p className="journey__remaining-count">
+                  Remaining stops: {remainingCount}
                 </p>
               </div>
               <button type="button" className="journey__deliver" onClick={onDeliver}>
                 <CheckIcon />
-                Mark delivered
+                Mark delivery complete
               </button>
             </div>
           ) : (
-            <p className="journey__message">
+            <p className="journey__message" role="status">
               <CheckIcon />
-              Every stop on this route is delivered.
+              All deliveries completed.
             </p>
           )}
 
-          {position && (
-            <dl className="journey__remaining">
-              <div>
-                <dt>
-                  <RoadIcon /> Remaining distance
-                </dt>
-                <dd>{formatDistance(remainingDistance)}</dd>
-              </div>
-              <div>
-                <dt>
-                  <ClockIcon /> Remaining time
-                </dt>
-                <dd>{formatDuration(remainingSeconds)}</dd>
-              </div>
-              <div>
-                <dt>Remaining cost</dt>
-                <dd>
-                  {remainingEnergy ? formatMoney(remainingEnergy.cost) : 'No fuel'}
-                </dd>
-              </div>
-            </dl>
-          )}
-
-          {logs.length > 0 && (
-            <ul className="journey__logs">
-              {logs.map((entry) => (
-                <li key={entry.id}>
-                  <span className="journey__log-time">{entry.time}</span>
-                  {entry.text}
-                </li>
-              ))}
-            </ul>
-          )}
-
-          <div className="journey__footer">
-            <label className="journey__threshold journey__threshold--inline">
-              <span>Alert after</span>
-              <input
-                className="journey__threshold-input"
-                type="number"
-                min="20"
-                max="1000"
-                step="10"
-                inputMode="numeric"
-                value={threshold}
-                onChange={(event) => onThresholdChange(event.target.value)}
-                aria-label="Deviation distance in metres"
-              />
-              <span>m</span>
-            </label>
-            <button type="button" className="journey__btn" onClick={onStop}>
-              End journey
-            </button>
+          <div className="journey__progress-row">
+            <span>Completed deliveries</span>
+            <strong>
+              {deliveredCount} of {totalCount}
+            </strong>
           </div>
+          <div
+            className="journey__progress"
+            role="progressbar"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-valuenow={progress}
+            aria-label="Completed deliveries"
+          >
+            <span style={{ width: `${progress}%` }} />
+          </div>
+
+          {position && (
+            <p className="journey__accuracy">
+              <FlagIcon />
+              Location accuracy: about ±{Math.max(0, Math.round(accuracy))} m
+            </p>
+          )}
+
+          <button type="button" className="journey__stop-btn" onClick={onStop}>
+            <StopIcon />
+            Stop journey
+          </button>
         </>
       )}
     </section>

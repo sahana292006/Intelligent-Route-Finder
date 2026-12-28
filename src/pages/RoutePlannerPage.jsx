@@ -21,12 +21,14 @@ import {
   UserIcon,
 } from '../components/icons'
 import { ApiError } from '../api/client'
-import { geocodeRequest, reverseGeocodeRequest, routeRequest } from '../api/geo'
+import { geocodeRequest, optimizeRouteRequest, reverseGeocodeRequest, routeRequest } from '../api/geo'
 import { useAuth } from '../context/AuthContext'
 import { useVoiceInput } from '../hooks/useVoiceInput'
+import { buildRouteComparison } from '../utils/comparison'
+import { secureContextProblem } from '../utils/geo'
 import { saveRoutePlan } from '../utils/routePlan'
 import { DELIVERY_DURATIONS, PRIORITY_VALUES } from '../utils/stopOptions'
-import { DEFAULT_VEHICLE, modeDetails, normaliseVehicle, vehicleProblem } from '../utils/vehicle'
+import { DEFAULT_VEHICLE, modeDetails, normaliseVehicle, optionalVehicleProblem } from '../utils/vehicle'
 import './RoutePlannerPage.css'
 
 const AREA_NAME = 'Davanagere, Karnataka'
@@ -260,7 +262,7 @@ export default function RoutePlannerPage() {
     setGpsFix(null)
     setChoices(null)
     setLookupBusy(null)
-    voice.stop()
+    voice.cancel()
     voice.clearError()
     gpsRequest.current += 1
     stopGpsWatch()
@@ -495,6 +497,15 @@ export default function RoutePlannerPage() {
       source: current.source === 'manual' ? 'manual' : null,
     }))
 
+    // A phone that opened the app over plain http:// on the home Wi-Fi is on an
+    // insecure address, and Chrome then refuses every location call. Say that
+    // first, so the user is not sent looking for a permission that is fine.
+    const insecure = secureContextProblem()
+    if (insecure) {
+      rejectFix(insecure)
+      return
+    }
+
     if (!navigator.geolocation) {
       setGpsStatus('error')
       setGpsError('This browser cannot share a location. Please type the starting location.')
@@ -534,6 +545,24 @@ export default function RoutePlannerPage() {
     // overwrite the result of a newer, more precise fix.
     let commitSeq = 0
     const MAX_FIX_AGE_MS = 30000
+    // A network or Wi-Fi position can be hundreds of metres or more away, so
+    // only a reasonably precise fix may become the starting location.
+    const MAX_USABLE_ACCURACY_METRES = 100
+    const fixAccuracy = (position) =>
+      Math.max(0, Number(position?.coords?.accuracy) || 0)
+
+    /** Clears GPS state and shows why a fix was not used, never a wrong place. */
+    function rejectFix(message) {
+      stopGpsWatch()
+      setGpsFix(null)
+      setStart((current) =>
+        current.source === 'manual'
+          ? { ...current, place: null }
+          : { text: '', place: null, source: null },
+      )
+      setGpsStatus('error')
+      setGpsError(message)
+    }
 
     /** Stores one device position: coordinates first, then its map name. */
     async function commit(position) {
@@ -545,8 +574,7 @@ export default function RoutePlannerPage() {
       const lat = Number(position.coords.latitude.toFixed(6))
       const lon = Number(position.coords.longitude.toFixed(6))
       if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
-        setGpsStatus('error')
-        setGpsError('Your device returned an invalid position. Please try again or type the starting location manually.')
+        rejectFix('Your device returned an invalid position. Please try again or type the starting location manually.')
         return
       }
       const accuracy = Math.max(1, Math.round(position.coords.accuracy || 0))
@@ -556,20 +584,25 @@ export default function RoutePlannerPage() {
       // maximumAge: 0 asks the browser for a fresh fix, but some platforms can
       // still hand back an old cached position. A stale reading is never used.
       if (ageMs > MAX_FIX_AGE_MS) {
-        stopGpsWatch()
-        setGpsFix(null)
-        setGpsStatus('error')
-        setGpsError(
+        rejectFix(
           'Your browser returned an old position, so it was not used. Press the button again to get a fresh fix, or type the starting location manually.',
         )
         return
       }
 
-      setGpsFix({ lat, lon, accuracy, ageMs, at: Date.now() })
-
       try {
         const place = await reverseGeocodeRequest(token, { lat, lon })
         if (gpsRequest.current !== requestId || seq !== commitSeq) return
+        // A laptop or desktop often gets a network location from a different
+        // city. The planner serves Davanagere, so a place outside it is not
+        // accepted as the starting location.
+        if (place.inArea === false) {
+          rejectFix(
+            `Your device reports your location outside Davanagere (${place.label}). Computers often use network location, which can be far from where you really are. Check that location services are on, or type the starting location manually.`,
+          )
+          return
+        }
+        setGpsFix({ lat, lon, accuracy, ageMs, at: Date.now() })
         // Name it from the fresh coordinates, and keep those exact coordinates
         // for the route (not a nearby geocoder point).
         setStart({
@@ -582,6 +615,7 @@ export default function RoutePlannerPage() {
         clearFieldError('start')
       } catch (error) {
         if (gpsRequest.current !== requestId || seq !== commitSeq) return
+        setGpsFix({ lat, lon, accuracy, ageMs, at: Date.now() })
         // The coordinates are still the device's own, so the route stays usable
         // even when OpenStreetMap cannot name the spot. Show the locality name
         // only if there is one, plus the exact coordinates — never a guessed street.
@@ -605,35 +639,47 @@ export default function RoutePlannerPage() {
       (position) => {
         if (gpsRequest.current !== requestId) return
         window.clearTimeout(watchdog)
-        commit(position)
 
-        // A first fix from Wi-Fi or a phone mast can be hundreds of metres
-        // off. Where the browser can do better, listen briefly for the GPS fix
-        // that follows and take it when it is meaningfully more precise, so
-        // both the address and the route use the best reading.
-        if ((position.coords.accuracy || 0) <= 75 || gpsRequest.current !== requestId) return
+        const accuracy = fixAccuracy(position)
+        if (accuracy > 0 && accuracy <= MAX_USABLE_ACCURACY_METRES) {
+          commit(position)
+          return
+        }
 
+        // A Wi-Fi or phone-mast fix can be far off. Do not fill the field with
+        // it: wait briefly for a better GPS fix and use only a precise one.
         setGpsStatus('refining')
-        let refined = false
+        let best = position
+        let settled = false
+        const stopWithCoarseMessage = () => {
+          if (settled || gpsRequest.current !== requestId) return
+          settled = true
+          const metres = Math.round(fixAccuracy(best) || accuracy)
+          rejectFix(
+            metres > 0
+              ? `Your device could only locate you to about ±${Math.max(1, metres)} m. That is not accurate enough to use as the starting location, so it was not filled. Check that location services are on and try again from a place with a clearer view, or type the starting location manually.`
+              : 'Your device did not report how accurate your location is, so it was not used. Press the button again, or type the starting location manually.',
+          )
+        }
         gpsWatch.current = navigator.geolocation.watchPosition(
           (better) => {
-            if (gpsRequest.current !== requestId || refined) {
+            if (gpsRequest.current !== requestId) {
               stopGpsWatch()
               return
             }
-            if ((better.coords.accuracy || Infinity) + 5 >= (position.coords.accuracy || Infinity))
-              return
-            refined = true
-            stopGpsWatch()
-            commit(better)
+            if (settled) return
+            const betterAccuracy = fixAccuracy(better)
+            if (betterAccuracy > 0 && betterAccuracy < fixAccuracy(best)) best = better
+            if (betterAccuracy > 0 && betterAccuracy <= MAX_USABLE_ACCURACY_METRES) {
+              settled = true
+              stopGpsWatch()
+              commit(better)
+            }
           },
-          () => stopGpsWatch(),
+          () => stopWithCoarseMessage(),
           { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 },
         )
-        gpsRefineTimer.current = window.setTimeout(() => {
-          stopGpsWatch()
-          if (gpsRequest.current === requestId) setGpsStatus('ready')
-        }, 12000)
+        gpsRefineTimer.current = window.setTimeout(stopWithCoarseMessage, 12000)
       },
       (error) => {
         if (gpsRequest.current !== requestId) return
@@ -685,8 +731,8 @@ export default function RoutePlannerPage() {
 
     const nameError = driver.name.trim() ? '' : 'Delivery person name is required.'
     const startError = start.text.trim() ? '' : 'Starting location is required.'
-    // Walking needs no fuel. Motor vehicles must have the user's own values.
-    const vehicleError = vehicleProblem(vehicle)
+    // Vehicle and fuel details are optional. Only entered values are checked.
+    const vehicleError = optionalVehicleProblem(vehicle)
     const hasFieldError = Boolean(
       nameError ||
         startError ||
@@ -772,34 +818,112 @@ export default function RoutePlannerPage() {
         setStart((current) => ({ ...current, place: startPlace, source: 'manual' }))
       }
 
-      const stopPlaces = []
+      let stopEntries = []
       for (let index = 0; index < stops.length; index += 1) {
         const stop = stops[index]
         if (stop.place) {
-          stopPlaces.push(stop.place)
+          stopEntries.push({ stop, place: stop.place })
           continue
         }
         setProgress(
           `Looking up “${stop.text.trim()}” (${index + 2} of ${stops.length + 1})…`,
         )
         const place = await resolvePlace(stop.text, stop.id)
-        stopPlaces.push(place)
+        stopEntries.push({ stop, place })
         setStops((current) =>
           current.map((item) => (item.id === stop.id ? { ...item, place } : item)),
         )
       }
 
-      setProgress(
-        `Calculating the ${modeDetails(vehicle.mode).label.toLowerCase()} road route…`,
+      // Keep the original typed order. The optimizer only proposes a new order;
+      // both orders are then measured on the real road network.
+      const originalEntries = [...stopEntries]
+      const startPoint = { lat: startPlace.lat, lon: startPlace.lon }
+      const originalOrder = originalEntries.map((entry) => entry.stop.id)
+      let proposedEntries = originalEntries
+      let optimizerAvailable = false
+
+      if (originalEntries.length > 1) {
+        setProgress('Finding the best delivery order…')
+        try {
+          const optimized = await optimizeRouteRequest(token, {
+            start: startPoint,
+            stops: originalEntries.map((entry) => ({
+              id: entry.stop.id,
+              lat: entry.place.lat,
+              lon: entry.place.lon,
+              priority: entry.stop.priority ?? null,
+              deliveryMinutes: Number(entry.stop.deliveryMinutes),
+            })),
+            vehicle,
+          })
+          if (Array.isArray(optimized?.order) && optimized.order.length === originalEntries.length) {
+            const byId = new Map(originalEntries.map((entry) => [entry.stop.id, entry]))
+            const reordered = optimized.order.map((id) => byId.get(id))
+            if (reordered.length === originalEntries.length && reordered.every(Boolean)) {
+              proposedEntries = reordered
+              optimizerAvailable = true
+            }
+          }
+        } catch {
+          // Keep the typed order when the optimizer is unavailable.
+        }
+      }
+
+      const deliverySeconds = originalEntries.reduce(
+        (sum, entry) => sum + (Number(entry.stop.deliveryMinutes) || 0) * 60,
+        0,
       )
-      const route = await routeRequest(
-        token,
-        [startPlace, ...stopPlaces].map((place) => ({ lat: place.lat, lon: place.lon })),
-        vehicle.mode,
-      )
+      const routeFor = (entries) =>
+        routeRequest(
+          token,
+          [
+            startPoint,
+            ...entries.map((entry) => ({ lat: entry.place.lat, lon: entry.place.lon })),
+          ],
+          vehicle.mode,
+        )
+
+      let route
+      let comparison = null
+      let finalEntries = originalEntries
+
+      if (optimizerAvailable) {
+        setProgress('Calculating original and optimized road routes…')
+        const originalRoute = await routeFor(originalEntries)
+        const proposedOrder = proposedEntries.map((entry) => entry.stop.id)
+        const orderChanged = proposedOrder.some((id, index) => id !== originalOrder[index])
+        // When the order is still the best, one road route is reused for both sides.
+        const optimizedRoute = orderChanged ? await routeFor(proposedEntries) : originalRoute
+        const result = buildRouteComparison({
+          originalRoute,
+          optimizedRoute,
+          originalOrder,
+          proposedOrder,
+          deliverySeconds,
+        })
+        comparison = result.comparison
+        finalEntries = result.useOptimized ? proposedEntries : originalEntries
+        route = result.useOptimized ? optimizedRoute : originalRoute
+      } else {
+        setProgress(
+          `Calculating the ${modeDetails(vehicle.mode).label.toLowerCase()} road route…`,
+        )
+        route = await routeFor(originalEntries)
+        if (originalEntries.length === 1) {
+          comparison = buildRouteComparison({
+            originalRoute: route,
+            optimizedRoute: route,
+            originalOrder,
+            proposedOrder: originalOrder,
+            deliverySeconds,
+          }).comparison
+        }
+      }
 
       const plan = {
         route,
+        comparison,
         points: [
           {
             key: 'start',
@@ -812,17 +936,17 @@ export default function RoutePlannerPage() {
             lat: startPlace.lat,
             lon: startPlace.lon,
           },
-          ...stopPlaces.map((place, index) => ({
-            key: stops[index].id,
+          ...finalEntries.map((entry, index) => ({
+            key: entry.stop.id,
             kind: 'stop',
             order: index + 1,
-            name: stops[index].text.trim(),
-            label: place.label,
-            lat: place.lat,
-            lon: place.lon,
+            name: entry.stop.text.trim(),
+            label: entry.place.label,
+            lat: entry.place.lat,
+            lon: entry.place.lon,
             // Delivery constraints passed to the optimizer and route screen.
-            priority: stops[index].priority,
-            deliveryMinutes: Number(stops[index].deliveryMinutes),
+            priority: entry.stop.priority,
+            deliveryMinutes: Number(entry.stop.deliveryMinutes),
           })),
         ],
         driver: { name: driver.name.trim(), contact: driver.contact.trim() },
@@ -989,7 +1113,7 @@ export default function RoutePlannerPage() {
                 error={errors.start}
                 icon={<PinIcon />}
                 tone="start"
-                placeholder="Enter starting location (e.g. Davangere Railway Station)"
+                placeholder="Search starting location"
                 onChange={updateStart}
                 onSearch={searchCandidates}
                 onSelect={(place) => pickSuggestion('start', place)}
@@ -1095,7 +1219,7 @@ export default function RoutePlannerPage() {
                           place={stop.place}
                           error={stopError(stop.id)}
                           icon={<PinIcon />}
-                          placeholder="Enter destination (e.g. Vinoba Nagar)"
+                          placeholder="Search destination"
                           onChange={(text) => updateStop(stop.id, text)}
                           onSearch={searchCandidates}
                           onSelect={(place) => pickSuggestion(stop.id, place)}

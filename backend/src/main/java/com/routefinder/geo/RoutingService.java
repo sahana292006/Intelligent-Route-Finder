@@ -63,7 +63,7 @@ public class RoutingService {
 
         String url = properties.routingUrlFor(travelMode)
                 + "/route/v1/driving/" + coordinates
-                + "?overview=full&geometries=geojson&steps=false&alternatives=false";
+                + "?overview=full&geometries=geojson&steps=true&alternatives=false";
 
         try {
             JsonNode root = osmClient.getJsonIncludingErrorBody(url, "routing");
@@ -76,8 +76,29 @@ public class RoutingService {
 
             JsonNode route = routes.get(0);
             List<RouteLeg> legs = new ArrayList<>();
+            List<RouteStep> steps = new ArrayList<>();
             for (JsonNode leg : route.path("legs")) {
                 legs.add(new RouteLeg(leg.path("distance").asDouble(), leg.path("duration").asDouble()));
+                // Turn-by-turn steps for the voice guide and the navigation card.
+                for (JsonNode step : leg.path("steps")) {
+                    JsonNode maneuver = step.path("maneuver");
+                    JsonNode point = maneuver.path("location");
+                    LatLng location = point.isArray() && point.size() >= 2
+                            ? new LatLng(point.get(1).asDouble(), point.get(0).asDouble())
+                            : null;
+                    Integer exit = maneuver.has("exit") && maneuver.get("exit").isNumber()
+                            ? maneuver.get("exit").asInt()
+                            : null;
+                    steps.add(new RouteStep(
+                            maneuver.path("type").asText(""),
+                            maneuver.path("modifier").asText(""),
+                            step.path("name").asText(""),
+                            step.path("ref").asText(""),
+                            exit,
+                            step.path("distance").asDouble(),
+                            step.path("duration").asDouble(),
+                            location));
+                }
             }
 
             List<LatLng> geometry = new ArrayList<>();
@@ -103,6 +124,7 @@ public class RoutingService {
                     duration,
                     geometry,
                     legs,
+                    steps,
                     attribution(travelMode),
                     travelMode.key(),
                     travelMode.label(),

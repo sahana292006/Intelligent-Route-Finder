@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:phone": "vite --config vite.phone.config.js",
+    "cert": "bash scripts/dev-cert.sh",
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview"

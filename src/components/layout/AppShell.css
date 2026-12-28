@@ -13,6 +13,7 @@
   display: flex;
   align-items: stretch;
   min-height: 100vh;
+  min-height: 100dvh;
   color: var(--p-ink);
   background:
     radial-gradient(900px 420px at 92% -8%, rgba(255, 205, 110, 0.3), rgba(255, 205, 110, 0) 70%),
@@ -92,6 +93,7 @@
   border: 1px solid transparent;
   border-radius: 12px;
   cursor: pointer;
+  touch-action: manipulation;
   transition:
     color 160ms var(--ease),
     background 160ms var(--ease),
@@ -327,6 +329,12 @@
     display: none;
   }
 
+  /* Keep the current page name visible on a phone so the icon row is clear. */
+  .shell__nav-item--active span:not(.shell__nav-tag) {
+    display: inline;
+    font-size: 12px;
+  }
+
   .shell__nav-item svg {
     width: 18px;
     height: 18px;
@@ -359,6 +367,13 @@
 
   .shell__account {
     padding-right: 10px;
+  }
+}
+
+/* Very narrow phones: keep the five navigation items on one row. */
+@media (max-width: 360px) {
+  .shell__nav-item--active span:not(.shell__nav-tag) {
+    display: none;
   }
 }
 

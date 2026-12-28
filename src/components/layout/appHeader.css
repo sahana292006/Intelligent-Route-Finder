@@ -128,16 +128,42 @@
 
 @media (max-width: 640px) {
   .app-bar {
-    padding-top: 14px;
+    gap: 10px;
+    padding: 14px 14px 0;
+  }
+
+  .app-bar .logo__text {
+    display: none;
+  }
+
+  .app-bar__nav {
+    gap: 4px;
+  }
+
+  .app-bar__link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+    padding: 7px 12px;
+    font-size: 12px;
+  }
+
+  .app-bar__account {
+    gap: 7px;
+  }
+
+  .app-bar__avatar {
+    width: 32px;
+    height: 32px;
+  }
+
+  .app-bar__signout {
+    min-height: 40px;
+    padding: 7px 12px;
+    font-size: 12px;
   }
 
   .app-bar__identity {
-    display: none;
-  }
-}
-
-@media (max-width: 400px) {
-  .app-bar .logo__text {
     display: none;
   }
 }

@@ -36,6 +36,13 @@ public class GeocodingService {
     private static final Logger log = LoggerFactory.getLogger(GeocodingService.class);
     /** Matches offered to the browser. */
     private static final int MAX_RESULTS = 6;
+    /** A road farther than this from the device does not name its position. */
+    private static final double MAX_NEARBY_ROAD_METRES = 150;
+    /** A named place farther than this from the device does not name its position. */
+    private static final double MAX_NEARBY_PLACE_METRES = 400;
+    /** OSM place kinds that name the area a device is in (never a city or country). */
+    private static final Set<String> NEARBY_PLACE_TYPES = Set.of(
+            "neighbourhood", "quarter", "hamlet", "locality", "village", "town", "suburb");
     /** Matches asked of Nominatim before ranking, so ranking can see real options. */
     private static final int FETCH_LIMIT = 10;
     private static final int MAX_CACHE_ENTRIES = 400;
@@ -215,28 +222,33 @@ public class GeocodingService {
     /**
      * Names the place at a coordinate, used by "Use My Current Location".
      *
-     * <p>The lookup asks for road-level detail (zoom 16). A locality-level lookup
-     * (zoom 15) returns the nearest OSM place point, whose bounding box can cover
-     * several square kilometres and name a small layout such as "Anjaneya Layout"
-     * for a point that is really in the wider suburb. At zoom 16 Nominatim matches
-     * the actual road and its real suburb, so the label is built from the suburb,
-     * city and state in the structured address, never from a guessed street.
+     * <p>A single Nominatim answer is not trusted for the area name. At road level
+     * (zoom 16) Nominatim names the nearest road but fills the suburb from the
+     * nearest place=suburb node, which can be almost a kilometre away and hide the
+     * layout that actually contains the device (for example "K.T. Jambanna Nagara"
+     * instead of "Anjaneya Layout"). So a second lookup (zoom 15) asks for the
+     * nearest named place, and both names are accepted only when their own OSM
+     * position is close to the device: the road within {@value #MAX_NEARBY_ROAD_METRES}
+     * metres and the place within {@value #MAX_NEARBY_PLACE_METRES} metres. The label
+     * is then built from the real road, the nearest place, city and state.
      *
-     * <p>The returned coordinates are always the caller's own device coordinates,
-     * not the nearby OSM object's position, so the route starts exactly where the
-     * device is.
+     * <p>When no near place is found the structured address from the road lookup is
+     * used as before, so a location is never given a guessed or invented name. The
+     * returned coordinates are always the caller's own device coordinates, not the
+     * nearby OSM object's position, so the route starts exactly where the device is.
      */
     public PlaceResult reverse(double lat, double lon) {
-        String url = properties.getGeocodeUrl()
-                + "/reverse?format=jsonv2&zoom=16&addressdetails=1&accept-language=en"
+        String baseUrl = properties.getGeocodeUrl()
+                + "/reverse?format=jsonv2&addressdetails=1&accept-language=en"
                 + "&lat=" + lat + "&lon=" + lon;
 
-        JsonNode root = osmClient.getJson(url, "address lookup", Map.of("Accept-Language", "en"));
+        JsonNode root = osmClient.getJson(baseUrl + "&zoom=16", "address lookup", Map.of("Accept-Language", "en"));
         if (root.hasNonNull("error") || !root.hasNonNull("lat")) {
             throw new GeoNotFoundException("We couldn't name this location. You can type the address instead.");
         }
 
-        String label = reverseLabel(root);
+        JsonNode nearestPlace = nearestPlace(baseUrl, lat, lon);
+        String label = reverseLabel(root, nearestPlace, lat, lon);
         if (label.isBlank()) {
             throw new GeoNotFoundException("We couldn't name this location. You can type the address instead.");
         }
@@ -250,23 +262,65 @@ public class GeocodingService {
     }
 
     /**
-     * Readable place label from the structured address: the most specific
-     * locality first, then its area/suburb, city and state, without duplicates.
+     * The nearest named OSM place (locality, neighbourhood, suburb...) that sits
+     * close to the device. Returns null when the lookup fails or the nearest place
+     * is too far away to name this spot, so the caller can fall back safely.
      */
-    private static String reverseLabel(JsonNode root) {
+    private JsonNode nearestPlace(String baseUrl, double lat, double lon) {
+        try {
+            JsonNode candidate = osmClient.getJson(
+                    baseUrl + "&zoom=15", "address lookup", Map.of("Accept-Language", "en"));
+            if (candidate.hasNonNull("error") || !candidate.hasNonNull("lat")) {
+                return null;
+            }
+            if (!"place".equals(text(candidate, "category")))
+                return null;
+            if (!NEARBY_PLACE_TYPES.contains(text(candidate, "type")))
+                return null;
+            if (text(candidate, "name").isBlank()) {
+                return null;
+            }
+            Double placeLat = number(candidate, "lat");
+            Double placeLon = number(candidate, "lon");
+            if (placeLat == null || placeLon == null) {
+                return null;
+            }
+            if (metresBetween(lat, lon, placeLat, placeLon) > MAX_NEARBY_PLACE_METRES) {
+                return null;
+            }
+            return candidate;
+        } catch (GeoServiceException unavailable) {
+            log.warn("Nearest place lookup failed; using the road-level address only");
+            return null;
+        }
+    }
+
+    /**
+     * Readable place label: the nearby road (when Nominatim matched one close to
+     * the device), the nearest named place, city and state, without duplicates.
+     * Without a nearby place the structured address of the road lookup is used.
+     */
+    private static String reverseLabel(JsonNode root, JsonNode nearestPlace, double lat, double lon) {
+        List<String> parts = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+
+        addPart(parts, seen, nearbyRoad(root, lat, lon));
+
+        String chosenPlace = nearestPlace == null ? "" : text(nearestPlace, "name").trim();
+        addPart(parts, seen, chosenPlace);
+
         JsonNode address = root.path("address");
         if (address.isObject()) {
-            List<String> parts = new ArrayList<>();
-            Set<String> seen = new LinkedHashSet<>();
-            // The suburb is the wider administrative area and is more reliable
-            // than a small locality point with a very large OSM bounding box.
-            for (String field : List.of(
-                    "neighbourhood", "quarter", "suburb", "hamlet", "village", "town",
-                    "locality", "city", "state_district", "state")) {
-                String value = text(address, field).trim();
-                if (!value.isEmpty() && seen.add(compact(value))) {
-                    parts.add(value);
+            // The nearer place replaces the suburb that Nominatim attached to the
+            // road, so a distant suburb is never shown as the device's area.
+            if (chosenPlace.isEmpty()) {
+                for (String field : List.of(
+                        "neighbourhood", "quarter", "suburb", "hamlet", "village", "town", "locality")) {
+                    addPart(parts, seen, text(address, field).trim());
                 }
+            }
+            for (String field : List.of("city", "state_district", "state")) {
+                addPart(parts, seen, text(address, field).trim());
             }
             if (!parts.isEmpty()) {
                 return String.join(", ", parts);
@@ -276,6 +330,32 @@ public class GeocodingService {
         // Older or unusual responses may carry only display_name. Keep it as-is;
         // it is real OpenStreetMap data, not an invented address.
         return text(root, "display_name").trim();
+    }
+
+    /** The road named by the road-level lookup, only when it lies next to the device. */
+    private static String nearbyRoad(JsonNode root, double lat, double lon) {
+        if (!"highway".equals(text(root, "category"))) return "";
+        String road = text(root, "name").trim();
+        Double roadLat = number(root, "lat");
+        Double roadLon = number(root, "lon");
+        if (road.isEmpty() || roadLat == null || roadLon == null) return "";
+        return metresBetween(lat, lon, roadLat, roadLon) <= MAX_NEARBY_ROAD_METRES ? road : "";
+    }
+
+    private static void addPart(List<String> parts, Set<String> seen, String value) {
+        if (!value.isEmpty() && seen.add(compact(value))) {
+            parts.add(value);
+        }
+    }
+
+    /** Great-circle distance in metres between two coordinates. */
+    private static double metresBetween(double lat1, double lon1, double lat2, double lon2) {
+        double dLat = Math.toRadians(lat2 - lat1);
+        double dLon = Math.toRadians(lon2 - lon1);
+        double a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+                + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2))
+                * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+        return 2 * 6_371_008.8 * Math.asin(Math.min(1, Math.sqrt(a)));
     }
 
     /** Short name for the place: the first locality part of the label. */

@@ -15,6 +15,7 @@ public record RouteResponse(
         double durationSeconds,
         List<LatLng> geometry,
         List<RouteLeg> legs,
+        List<RouteStep> steps,
         String attribution,
         String mode,
         String modeLabel,

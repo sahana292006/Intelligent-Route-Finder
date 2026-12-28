@@ -1449,7 +1449,61 @@
 
 @media (max-width: 720px) {
   .planner {
-    padding: 18px 14px 40px;
+    padding: 18px 14px calc(40px + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* Comfortable touch targets on a phone. */
+  .planner__voice-lang {
+    min-height: 44px;
+    padding: 6px 12px;
+  }
+
+  .planner__voice-lang select {
+    min-height: 30px;
+    padding: 2px 0;
+  }
+
+  .planner__gps {
+    min-height: 42px;
+    padding: 9px 15px;
+  }
+
+  .planner__add {
+    min-height: 40px;
+    padding: 9px 15px;
+  }
+
+  .priority-picker__btn {
+    min-height: 40px;
+  }
+
+  .duration-stepper {
+    height: 54px;
+  }
+
+  .duration-stepper__buttons {
+    width: 36px;
+  }
+
+  .duration-stepper__btn {
+    font-size: 10px;
+  }
+
+  .dest-row__remove {
+    width: 44px;
+    height: 44px;
+    margin-top: 20px;
+  }
+
+  /* Let a full place name wrap instead of cutting it off on a narrow screen. */
+  .loc__status {
+    align-items: flex-start;
+  }
+
+  .loc__status-text {
+    overflow: visible;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .planner__intro-art {
@@ -1514,6 +1568,11 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .planner__voice-lang {
+    width: 100%;
+    justify-content: space-between;
+  }
+
   .planner__driver {
     grid-template-columns: 54px minmax(0, 1fr);
   }
@@ -1534,15 +1593,9 @@
     font-size: 11.5px;
   }
 
-  .dest-row__remove {
-    width: 38px;
-    height: 38px;
-    margin-top: 22px;
-  }
-
   .loc__mic {
-    width: 42px;
-    height: 42px;
+    width: 44px;
+    height: 44px;
   }
 
   .loc__voice-stop {

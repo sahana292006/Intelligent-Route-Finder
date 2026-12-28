@@ -138,9 +138,9 @@ export default function SharedRoutePage() {
                   </section>
                 ) : (
                   <section className="shared__card">
-                    <h2>Walking</h2>
+                    <h2>Fuel cost</h2>
                     <p className="shared__note">
-                      Walking uses no fuel, so no fuel or cost figure is shown.
+                      Not calculated. The travel mode is {route.modeLabel || 'selected at planning'}.
                     </p>
                   </section>
                 )}

@@ -220,7 +220,7 @@ export default function MyRoutesPage() {
                     </dt>
                     <dd>
                       {journey.energyCost === null || journey.energyCost === undefined
-                        ? 'No fuel'
+                        ? 'Not calculated'
                         : formatMoney(journey.energyCost)}
                     </dd>
                   </div>

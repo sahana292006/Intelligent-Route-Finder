@@ -28,6 +28,7 @@ export default function AppShell({ active = 'planner', topbar = true, children }
       className={`shell__nav-item${active === key ? ' shell__nav-item--active' : ''}`}
       to={to}
       aria-label={label}
+      title={label}
       aria-current={active === key ? 'page' : undefined}
     >
       <Icon />
@@ -58,6 +59,7 @@ export default function AppShell({ active = 'planner', topbar = true, children }
               navigate('/login', { replace: true })
             }}
             aria-label="Logout"
+            title="Logout"
           >
             <LogoutIcon />
             <span>Logout</span>

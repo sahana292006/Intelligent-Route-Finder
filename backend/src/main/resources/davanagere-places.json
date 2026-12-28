@@ -1,10 +1,42 @@
 {
- "source": "OpenStreetMap place nodes (names only; coordinates are resolved live)",
- "area": "Davanagere, Karnataka",
- "fetchedAt": "2026-12-08",
+ "source": "OpenStreetMap place features (names only; coordinates are resolved live)",
+ "area": "Davanagere service area",
+ "fetchedAt": "2026-12-28",
  "places": [
   {
    "name": "Aarane Kallu - Taralabalu Nagara",
+   "place": "village"
+  },
+  {
+   "name": "Adapura",
+   "place": "village"
+  },
+  {
+   "name": "Agasanakatte",
+   "place": "village"
+  },
+  {
+   "name": "Aiguru",
+   "place": "village"
+  },
+  {
+   "name": "Aluru",
+   "place": "village"
+  },
+  {
+   "name": "Aluruhatti",
+   "place": "village"
+  },
+  {
+   "name": "Amaravati",
+   "place": "village"
+  },
+  {
+   "name": "Anagodu",
+   "place": "village"
+  },
+  {
+   "name": "Anaji",
    "place": "village"
   },
   {
@@ -16,6 +48,22 @@
    "place": "locality"
   },
   {
+   "name": "Annapura",
+   "place": "village"
+  },
+  {
+   "name": "Arasapura",
+   "place": "village"
+  },
+  {
+   "name": "Arebasapura",
+   "place": "hamlet"
+  },
+  {
+   "name": "Attigere",
+   "place": "village"
+  },
+  {
    "name": "Avaragere",
    "place": "village"
   },
@@ -24,8 +72,16 @@
    "place": "village"
   },
   {
+   "name": "Balluru",
+   "place": "village"
+  },
+  {
    "name": "Banashankari Layout",
    "place": "locality"
+  },
+  {
+   "name": "Bannikodu",
+   "place": "village"
   },
   {
    "name": "Bapuji Badavane",
@@ -44,11 +100,55 @@
    "place": "village"
   },
   {
+   "name": "Batlakatte",
+   "place": "village"
+  },
+  {
+   "name": "Bavihalu",
+   "place": "village"
+  },
+  {
    "name": "Belavanuru",
    "place": "village"
   },
   {
+   "name": "Belludi",
+   "place": "village"
+  },
+  {
+   "name": "Bevinahalli",
+   "place": "village"
+  },
+  {
+   "name": "Bevinahalli Dodda Tanda",
+   "place": "village"
+  },
+  {
    "name": "Bisaleri",
+   "place": "village"
+  },
+  {
+   "name": "Bommenahalli",
+   "place": "village"
+  },
+  {
+   "name": "Boragondanahalli",
+   "place": "village"
+  },
+  {
+   "name": "Budihala",
+   "place": "village"
+  },
+  {
+   "name": "Bullapura",
+   "place": "village"
+  },
+  {
+   "name": "Byaladahalli",
+   "place": "village"
+  },
+  {
+   "name": "Chatnihalli",
    "place": "village"
   },
   {
@@ -60,11 +160,27 @@
    "place": "hamlet"
   },
   {
+   "name": "Chaudapura",
+   "place": "village"
+  },
+  {
    "name": "Chikka Megalagere",
    "place": "village"
   },
   {
+   "name": "Chikka Togaleri",
+   "place": "village"
+  },
+  {
    "name": "Chikkabudihalu",
+   "place": "village"
+  },
+  {
+   "name": "Chikkavvanagtihalli",
+   "place": "village"
+  },
+  {
+   "name": "Chinnasamudra",
    "place": "village"
   },
   {
@@ -80,12 +196,32 @@
    "place": "locality"
   },
   {
+   "name": "Devarabelakere",
+   "place": "village"
+  },
+  {
    "name": "Devarahatti",
    "place": "village"
   },
   {
    "name": "Devaraja Arasu Badavane",
    "place": "neighbourhood"
+  },
+  {
+   "name": "Diddigi Tanda",
+   "place": "village"
+  },
+  {
+   "name": "Dindadahalli",
+   "place": "village"
+  },
+  {
+   "name": "Dituru",
+   "place": "village"
+  },
+  {
+   "name": "Dodda Rangavvanahalli",
+   "place": "village"
   },
   {
    "name": "Doddabati",
@@ -96,7 +232,103 @@
    "place": "village"
   },
   {
+   "name": "Doddamagadi",
+   "place": "village"
+  },
+  {
    "name": "Doggalli",
+   "place": "village"
+  },
+  {
+   "name": "Dyamavvanahalli",
+   "place": "village"
+  },
+  {
+   "name": "Eelnekallu",
+   "place": "village"
+  },
+  {
+   "name": "Ganganakatte",
+   "place": "village"
+  },
+  {
+   "name": "Ganganarasi",
+   "place": "village"
+  },
+  {
+   "name": "Giriyapura",
+   "place": "village"
+  },
+  {
+   "name": "Gollarahalli",
+   "place": "village"
+  },
+  {
+   "name": "Gonivada",
+   "place": "village"
+  },
+  {
+   "name": "Gopanalu",
+   "place": "village"
+  },
+  {
+   "name": "Gudalu",
+   "place": "village"
+  },
+  {
+   "name": "Guladahalli",
+   "place": "village"
+  },
+  {
+   "name": "Gummanuru",
+   "place": "village"
+  },
+  {
+   "name": "Gutturu",
+   "place": "village"
+  },
+  {
+   "name": "Hadadi",
+   "place": "village"
+  },
+  {
+   "name": "Halebaati",
+   "place": "village"
+  },
+  {
+   "name": "Haluvarti",
+   "place": "village"
+  },
+  {
+   "name": "Hanagavadi",
+   "place": "village"
+  },
+  {
+   "name": "Hanumanahalli",
+   "place": "village"
+  },
+  {
+   "name": "Haraganahalli",
+   "place": "village"
+  },
+  {
+   "name": "Harihara",
+   "place": "town"
+  },
+  {
+   "name": "Harlapura",
+   "place": "village"
+  },
+  {
+   "name": "Hebbalu",
+   "place": "village"
+  },
+  {
+   "name": "Hiremegalagere",
+   "place": "village"
+  },
+  {
+   "name": "Hiretogaleri",
    "place": "village"
   },
   {
@@ -116,12 +348,48 @@
    "place": "village"
   },
   {
+   "name": "Hosahalli",
+   "place": "village"
+  },
+  {
    "name": "Hosanagara",
    "place": "hamlet"
   },
   {
+   "name": "Hosanayakanahalli",
+   "place": "village"
+  },
+  {
+   "name": "Hulikatte",
+   "place": "village"
+  },
+  {
+   "name": "Hulupinakatte",
+   "place": "hamlet"
+  },
+  {
+   "name": "Ichagatta",
+   "place": "village"
+  },
+  {
+   "name": "Jadaganahalli",
+   "place": "hamlet"
+  },
+  {
+   "name": "Jambulinganahalli",
+   "place": "village"
+  },
+  {
    "name": "Jarikatte",
    "place": "village"
+  },
+  {
+   "name": "Javalagatta",
+   "place": "village"
+  },
+  {
+   "name": "Jijaa Matha Colony",
+   "place": "hamlet"
   },
   {
    "name": "K.B. Extension",
@@ -132,12 +400,28 @@
    "place": "suburb"
   },
   {
+   "name": "Kabburu",
+   "place": "village"
+  },
+  {
    "name": "Kadajji",
    "place": "village"
   },
   {
    "name": "Kadlebalu",
    "place": "village"
+  },
+  {
+   "name": "Kadlegondi",
+   "place": "village"
+  },
+  {
+   "name": "Kaidaale",
+   "place": "village"
+  },
+  {
+   "name": "Kaidale Camp",
+   "place": "hamlet"
   },
   {
    "name": "Kakkaragolla",
@@ -148,7 +432,43 @@
    "place": "village"
   },
   {
+   "name": "Kalenayakana Tanda",
+   "place": "village"
+  },
+  {
+   "name": "Kallahalli",
+   "place": "village"
+  },
+  {
    "name": "Kalpanahalli",
+   "place": "village"
+  },
+  {
+   "name": "Kaluru",
+   "place": "village"
+  },
+  {
+   "name": "Kanagondanahalli",
+   "place": "village"
+  },
+  {
+   "name": "Kandanakovi",
+   "place": "village"
+  },
+  {
+   "name": "Karadidurga",
+   "place": "hamlet"
+  },
+  {
+   "name": "Kariganuru",
+   "place": "village"
+  },
+  {
+   "name": "Kariganuru Cross",
+   "place": "village"
+  },
+  {
+   "name": "Karilakkena Halli",
    "place": "village"
   },
   {
@@ -156,11 +476,107 @@
    "place": "village"
   },
   {
+   "name": "Kashipura",
+   "place": "village"
+  },
+  {
+   "name": "Kashipura Camp",
+   "place": "hamlet"
+  },
+  {
+   "name": "Kenchammanahalli",
+   "place": "village"
+  },
+  {
+   "name": "Kenchapura",
+   "place": "hamlet"
+  },
+  {
+   "name": "Kengalahalli",
+   "place": "village"
+  },
+  {
+   "name": "Kereyagalahalli",
+   "place": "village"
+  },
+  {
+   "name": "Kitturu",
+   "place": "village"
+  },
+  {
+   "name": "Kodaganuru",
+   "place": "village"
+  },
+  {
+   "name": "Kodi Camp",
+   "place": "hamlet"
+  },
+  {
+   "name": "Kodihalli",
+   "place": "village"
+  },
+  {
+   "name": "Kogganuru",
+   "place": "village"
+  },
+  {
+   "name": "Kolenahalli",
+   "place": "village"
+  },
+  {
+   "name": "Kolkunte",
+   "place": "village"
+  },
+  {
+   "name": "Kondajji",
+   "place": "village"
+  },
+  {
+   "name": "Kukkavada",
+   "place": "village"
+  },
+  {
    "name": "Kundawada",
    "place": "village"
   },
   {
+   "name": "Kunebelakere",
+   "place": "village"
+  },
+  {
+   "name": "Kuntapalanahalli",
+   "place": "village"
+  },
+  {
+   "name": "Kuremaganahalli",
+   "place": "hamlet"
+  },
+  {
+   "name": "Kurki",
+   "place": "town"
+  },
+  {
+   "name": "Labour Colony",
+   "place": "hamlet"
+  },
+  {
+   "name": "Lakshmipura",
+   "place": "village"
+  },
+  {
    "name": "Lingadahalli",
+   "place": "village"
+  },
+  {
+   "name": "Lingapura",
+   "place": "village"
+  },
+  {
+   "name": "Lokikere",
+   "place": "town"
+  },
+  {
+   "name": "Lokikere H. Badavane",
    "place": "village"
   },
   {
@@ -180,6 +596,14 @@
    "place": "village"
   },
   {
+   "name": "Mallanayakanahalli",
+   "place": "village"
+  },
+  {
+   "name": "Mallapura",
+   "place": "village"
+  },
+  {
    "name": "Mallashetty Halli",
    "place": "village"
   },
@@ -188,11 +612,23 @@
    "place": "hamlet"
   },
   {
+   "name": "Mellekatte",
+   "place": "village"
+  },
+  {
    "name": "Mittalakatte",
    "place": "village"
   },
   {
    "name": "Mudahadadi",
+   "place": "village"
+  },
+  {
+   "name": "Mudenahalli",
+   "place": "village"
+  },
+  {
+   "name": "Muktenahalli",
    "place": "village"
   },
   {
@@ -204,6 +640,30 @@
    "place": "village"
   },
   {
+   "name": "Nagarasanahalli",
+   "place": "village"
+  },
+  {
+   "name": "Nanditavare",
+   "place": "village"
+  },
+  {
+   "name": "Naraganahalli",
+   "place": "village"
+  },
+  {
+   "name": "Narasipura",
+   "place": "village"
+  },
+  {
+   "name": "Neelammana Thota",
+   "place": "neighbourhood"
+  },
+  {
+   "name": "Neralagi",
+   "place": "village"
+  },
+  {
    "name": "Nilanahalli",
    "place": "village"
   },
@@ -212,7 +672,23 @@
    "place": "suburb"
   },
   {
+   "name": "Obannanahalli",
+   "place": "village"
+  },
+  {
    "name": "Pamenahalli",
+   "place": "village"
+  },
+  {
+   "name": "Parushurampura",
+   "place": "village"
+  },
+  {
+   "name": "Pavadarangavvanahalli",
+   "place": "village"
+  },
+  {
+   "name": "Pothalakatte",
    "place": "village"
   },
   {
@@ -220,11 +696,43 @@
    "place": "locality"
   },
   {
+   "name": "Pudakalahalli",
+   "place": "hamlet"
+  },
+  {
    "name": "Putaganalu",
    "place": "village"
   },
   {
+   "name": "Rajugari Camp",
+   "place": "hamlet"
+  },
+  {
+   "name": "Ramaghatta",
+   "place": "village"
+  },
+  {
+   "name": "Ramaghatta Tanda",
+   "place": "village"
+  },
+  {
+   "name": "Ramagondanahalli",
+   "place": "village"
+  },
+  {
    "name": "Ramapura",
+   "place": "village"
+  },
+  {
+   "name": "Salaganahalli",
+   "place": "village"
+  },
+  {
+   "name": "Salakatte",
+   "place": "village"
+  },
+  {
+   "name": "Sanklipura",
    "place": "village"
   },
   {
@@ -236,8 +744,36 @@
    "place": "village"
   },
   {
+   "name": "Shamsipura",
+   "place": "village"
+  },
+  {
+   "name": "Shastrihalli",
+   "place": "village"
+  },
+  {
+   "name": "Shingrihalli Dodda Tanda",
+   "place": "village"
+  },
+  {
+   "name": "Shiraganahalli",
+   "place": "village"
+  },
+  {
    "name": "Shiramagondana Halli",
    "place": "village"
+  },
+  {
+   "name": "Shriramanagara",
+   "place": "hamlet"
+  },
+  {
+   "name": "Siddanuru",
+   "place": "village"
+  },
+  {
+   "name": "Srikantapura",
+   "place": "hamlet"
   },
   {
    "name": "SS Layout",
@@ -248,12 +784,40 @@
    "place": "locality"
   },
   {
+   "name": "Thimmenahally",
+   "place": "village"
+  },
+  {
    "name": "Tolahunase",
+   "place": "village"
+  },
+  {
+   "name": "Tumbigere",
+   "place": "village"
+  },
+  {
+   "name": "Turchaghatta",
+   "place": "village"
+  },
+  {
+   "name": "Uchchangidurga",
    "place": "village"
   },
   {
    "name": "Vaddinahalli",
    "place": "village"
+  },
+  {
+   "name": "Vaderahalli",
+   "place": "village"
+  },
+  {
+   "name": "Vidyanagar 'A' block",
+   "place": "suburb"
+  },
+  {
+   "name": "Vidyanagar C Block",
+   "place": "suburb"
   },
   {
    "name": "Vidyanagara",
@@ -268,7 +832,19 @@
    "place": "suburb"
   },
   {
+   "name": "Voderahally",
+   "place": "village"
+  },
+  {
+   "name": "Yaragattihalli",
+   "place": "village"
+  },
+  {
    "name": "Yaragunte",
+   "place": "village"
+  },
+  {
+   "name": "Yarechikkanahalli",
    "place": "village"
   },
   {

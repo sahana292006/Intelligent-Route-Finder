@@ -656,6 +656,9 @@
 
   .dash-card__pill {
     margin-left: 0;
+    min-height: 40px;
+    padding-top: 9px;
+    padding-bottom: 9px;
   }
 
   .dash-summary {

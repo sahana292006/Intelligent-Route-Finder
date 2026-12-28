@@ -75,9 +75,11 @@ export default function TravelModePicker({ value, onChange, error }) {
         </span>
         <div className="mode-picker__head-copy">
           <h2 className="planner__section-title" id="mode-title">
-            Travel Mode
+            Travel Mode (Optional)
           </h2>
-          <p className="mode-picker__note">Select your mode of travel</p>
+          <p className="mode-picker__note">
+            Default is Four-wheeler. Choose another mode only if you use it.
+          </p>
         </div>
       </header>
 
@@ -140,7 +142,7 @@ export default function TravelModePicker({ value, onChange, error }) {
             <span className="planner__section-icon" aria-hidden="true">
               <FuelIcon />
             </span>
-            <p className="planner__section-title">Fuel / Energy Details</p>
+            <p className="planner__section-title">Fuel / Energy Details (Optional)</p>
           </div>
 
           <div className="fuel-chips" role="radiogroup" aria-label="Fuel type">
@@ -164,7 +166,7 @@ export default function TravelModePicker({ value, onChange, error }) {
 
           <div className="mode-picker__inputs">
             <label className="mode-picker__field">
-              <span className="mode-picker__field-label">Mileage ({fuel.efficiencyUnit})</span>
+              <span className="mode-picker__field-label">Mileage ({fuel.efficiencyUnit}) — optional</span>
               <span className="mode-picker__input-wrap">
                 <span className="mode-picker__input-icon" aria-hidden="true">
                   <FuelIcon />
@@ -185,7 +187,7 @@ export default function TravelModePicker({ value, onChange, error }) {
 
             <label className="mode-picker__field">
               <span className="mode-picker__field-label">
-                {priceTitle} (₹/{fuel.priceUnit})
+                {priceTitle} (₹/{fuel.priceUnit}) — optional
               </span>
               <span className="mode-picker__input-wrap">
                 <span className="mode-picker__input-icon mode-picker__input-icon--rupee" aria-hidden="true">
@@ -209,7 +211,7 @@ export default function TravelModePicker({ value, onChange, error }) {
           <p className="mode-picker__note mode-picker__note--fuel">
             {selectedOption?.available === false
               ? selectedOption.unavailableReason
-              : 'Your own values. Fuel and cost are estimates, not measured use.'}
+              : 'Add mileage and price to see estimated fuel cost. The route works without them.'}
           </p>
         </div>
       ) : (

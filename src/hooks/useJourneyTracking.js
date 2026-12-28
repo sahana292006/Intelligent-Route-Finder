@@ -1,30 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import {
-  distanceToPolyline,
-  offsetPoint,
-  pointAlongPolyline,
-  polylineLength,
-} from '../utils/geo'
+import { distanceToPolyline, secureContextProblem } from '../utils/geo'
 
 const REQUIRED_SAMPLES = 3
 const COOLDOWN_MS = 20000
-const MAX_SLACK_METRES = 60
-const DEMO_STEP_METRES = 15
+const WEAK_ACCURACY_METRES = 100
 
 /**
- * Watches the driver's GPS while a journey is active.
+ * Watches the device GPS while a journey is active.
  *
- * A deviation is reported only when the fix is clearly outside the plan:
- * the GPS accuracy is subtracted from the measured distance, and several
- * samples in a row must agree. A cooldown stops repeated recalculation.
- *
- * Demo mode moves a clearly labelled simulated dot along the real route line.
- * It never claims to be real GPS.
+ * Only real device positions are used. A poor fix is shown with its accuracy
+ * and never claims a precision the device did not report. A deviation is
+ * reported only when the fix is clearly outside the plan: the GPS accuracy is
+ * subtracted from the measured distance, and several samples in a row must
+ * agree. A cooldown stops repeated recalculation.
  */
-export function useJourneyTracking({ active, demo, geometry, threshold, onDeviation }) {
+export function useJourneyTracking({ active, geometry, threshold, onDeviation }) {
   const [rawStatus, setRawStatus] = useState('idle')
   const [position, setPosition] = useState(null)
   const [accuracy, setAccuracy] = useState(0)
+  const [heading, setHeading] = useState(null)
   const [deviation, setDeviation] = useState(null)
   const [error, setError] = useState('')
 
@@ -33,7 +27,6 @@ export function useJourneyTracking({ active, demo, geometry, threshold, onDeviat
   const deviationRef = useRef(onDeviation)
   const samplesRef = useRef(0)
   const cooldownRef = useRef(0)
-  const demoRef = useRef({ distance: 0, offset: 0 })
 
   useEffect(() => {
     geometryRef.current = geometry
@@ -47,13 +40,18 @@ export function useJourneyTracking({ active, demo, geometry, threshold, onDeviat
     deviationRef.current = onDeviation
   }, [onDeviation])
 
-  const evaluate = useCallback((point, accuracyMetres) => {
+  const evaluate = useCallback((point, accuracyMetres, headingDegrees = null) => {
     const line = geometryRef.current ?? []
     const metres = distanceToPolyline(point, line)
     const fixAccuracy = Number.isFinite(accuracyMetres) ? Math.max(0, accuracyMetres) : 0
 
     setPosition(point)
     setAccuracy(fixAccuracy)
+    setHeading(
+      headingDegrees !== null && Number.isFinite(Number(headingDegrees))
+        ? Number(headingDegrees)
+        : null,
+    )
     setDeviation(Number.isFinite(metres) ? metres : null)
 
     if (!Number.isFinite(metres)) return
@@ -61,9 +59,14 @@ export function useJourneyTracking({ active, demo, geometry, threshold, onDeviat
     const now = Date.now()
     if (now < cooldownRef.current) return
 
-    // A poor fix can be 40 m wrong, so it must not count as a deviation on its own.
-    const slack = Math.min(Math.max(fixAccuracy, 5), MAX_SLACK_METRES)
-    const offRoute = metres - slack > (thresholdRef.current ?? 80)
+    // A weak fix can be hundreds of metres wrong, so it never triggers a route
+    // recalculation. Otherwise the full reported accuracy is subtracted from
+    // the measured distance before a fix counts as off route.
+    if (!(fixAccuracy > 0) || fixAccuracy > WEAK_ACCURACY_METRES) {
+      samplesRef.current = 0
+      return
+    }
+    const offRoute = metres - Math.max(fixAccuracy, 5) > (thresholdRef.current ?? 80)
 
     samplesRef.current = offRoute ? samplesRef.current + 1 : 0
     if (samplesRef.current >= REQUIRED_SAMPLES) {
@@ -73,10 +76,12 @@ export function useJourneyTracking({ active, demo, geometry, threshold, onDeviat
     }
   }, [])
 
-  /* ---------------- real GPS ---------------- */
-
   useEffect(() => {
-    if (!active || demo) return undefined
+    if (!active) return undefined
+
+    // An insecure address (plain http:// on the home Wi-Fi) makes every
+    // location call fail, so no watch is started; the reason is shown instead.
+    if (secureContextProblem()) return undefined
 
     if (!navigator.geolocation?.watchPosition) return undefined
 
@@ -103,25 +108,39 @@ export function useJourneyTracking({ active, demo, geometry, threshold, onDeviat
     const watcher = navigator.geolocation.watchPosition(
       (fix) => {
         if (cancelled) return
-        setRawStatus('tracking')
+        const fixAccuracy = Math.max(0, Number(fix.coords.accuracy) || 0)
+        // A weak fix is still used, but it is labelled as weak so the screen
+        // never claims better accuracy than the device reported.
+        setRawStatus(fixAccuracy > WEAK_ACCURACY_METRES ? 'inaccurate' : 'tracking')
         setError('')
+        const rawHeading = fix.coords.heading
+        const fixHeading =
+          typeof rawHeading === 'number' && Number.isFinite(rawHeading) ? rawHeading : null
         evaluate(
           {
             lat: Number(fix.coords.latitude.toFixed(6)),
             lon: Number(fix.coords.longitude.toFixed(6)),
           },
-          fix.coords.accuracy || 0,
+          fixAccuracy,
+          fixHeading,
         )
       },
       (failure) => {
         if (cancelled) return
+        // A timeout does not stop the watch: Android Chrome keeps looking and a
+        // fix can still arrive. It only becomes a hard error before the first fix.
+        if (failure.code === 3) {
+          setRawStatus((current) =>
+            current === 'tracking' || current === 'inaccurate' ? current : 'starting',
+          )
+          setError('No GPS fix yet. Move to an open area — the app keeps trying.')
+          return
+        }
         setRawStatus(failure.code === 1 ? 'denied' : 'error')
         setError(
           failure.code === 1
-            ? 'Location permission was denied. Allow Location for this site.'
-            : failure.code === 2
-              ? 'Your device could not get a location. Switch location services on.'
-              : 'Getting your location took too long. Try again.',
+            ? 'Location permission was denied. Allow Location for this site in your browser settings.'
+            : 'Your device could not get a location. Switch location services on.',
         )
       },
       { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 },
@@ -131,90 +150,38 @@ export function useJourneyTracking({ active, demo, geometry, threshold, onDeviat
       cancelled = true
       if (watcher !== undefined) navigator.geolocation.clearWatch(watcher)
       setPosition(null)
+      setAccuracy(0)
+      setHeading(null)
       setDeviation(null)
       setRawStatus('idle')
       setError('')
     }
-  }, [active, demo, evaluate])
+  }, [active, evaluate])
 
-  /* ---------------- demo movement ---------------- */
-
-  const emitDemo = useCallback(() => {
-    const line = geometryRef.current ?? []
-    const base = pointAlongPolyline(line, demoRef.current.distance)
-    if (!base) return
-    const point = offsetPoint(base, base.heading + Math.PI / 2, demoRef.current.offset)
-    evaluate(point, 0)
-  }, [evaluate])
-
-  const advance = useCallback(
-    (metres) => {
-      const total = polylineLength(geometryRef.current ?? [])
-      demoRef.current.distance = Math.min(total, demoRef.current.distance + metres)
-      emitDemo()
-    },
-    [emitDemo],
-  )
-
-  useEffect(() => {
-    if (!active || !demo) return undefined
-
-    const line = geometryRef.current ?? []
-    if (line.length < 2) return undefined
-
-    demoRef.current = { distance: 0, offset: 0 }
-    samplesRef.current = 0
-    cooldownRef.current = 0
-
-    // Deferred one tick so the first simulated fix is not a render inside the effect.
-    const first = window.setTimeout(emitDemo, 0)
-    const timer = window.setInterval(() => advance(DEMO_STEP_METRES), 1400)
-    return () => {
-      window.clearTimeout(first)
-      window.clearInterval(timer)
-    }
-  }, [active, demo, advance, emitDemo])
-
-  const step = useCallback(() => advance(100), [advance])
-
-  const leaveRoute = useCallback(() => {
-    demoRef.current.offset += 220
-    emitDemo()
-  }, [emitDemo])
-
-  const backToRoute = useCallback(() => {
-    demoRef.current.offset = 0
-    emitDemo()
-  }, [emitDemo])
-
+  const insecure = secureContextProblem()
   const supported =
     typeof navigator !== 'undefined' && Boolean(navigator.geolocation?.watchPosition)
-  const simulated = Boolean(active && demo)
-  const noDemoLine = Boolean(active && demo && (geometry?.length ?? 0) < 2)
   const status = !active
     ? 'idle'
-    : demo
-      ? 'simulated'
+    : insecure
+      ? 'insecure'
       : supported
         ? rawStatus === 'idle'
           ? 'starting'
           : rawStatus
         : 'unsupported'
-  const message = supported
-    ? noDemoLine
-      ? 'There is no route line to simulate along.'
-      : error
-    : 'This browser cannot share a location. Please type the starting location.'
+  const message = insecure
+    ? insecure
+    : supported
+      ? error
+      : 'This browser cannot share a location. You can still use the route and confirm deliveries manually.'
 
   return {
     status,
     position,
     accuracy,
+    heading,
     deviation,
     error: message,
-    simulated,
-    step,
-    leaveRoute,
-    backToRoute,
   }
 }

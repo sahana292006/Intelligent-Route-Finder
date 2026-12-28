@@ -161,8 +161,7 @@
   background-color: #fffdf6;
 }
 
-/* Driver position while a journey is active. The demo dot is hollow and dashed
-   so a simulated position can never look like a real GPS fix. */
+/* Driver position from the device GPS while a journey is active. */
 .route-map__live {
   display: block;
   width: 16px;
@@ -173,50 +172,15 @@
   box-shadow: 0 0 0 6px rgba(31, 111, 235, 0.22), 0 2px 6px rgba(20, 40, 80, 0.35);
 }
 
-.route-map__live--demo {
-  background: #fff7e8;
-  border: 3px dashed #e87516;
-  box-shadow: 0 0 0 6px rgba(232, 117, 22, 0.18);
-}
-
 .route-map__mark--done {
   background: #5f7f52;
   border-color: #fffdf6;
 }
 
-/* Demo delivery bike marker; MapLibre rotates the element to the road heading. */
-.route-map__bike {
-  position: relative;
-  display: block;
-  width: 34px;
-  height: 42px;
-  filter: drop-shadow(0 5px 5px rgba(74, 46, 14, 0.35));
-}
-
-.route-map__bike::before {
-  content: '';
-  position: absolute;
-  inset: -5px;
-  border: 2px dashed rgba(232, 117, 22, 0.55);
-  border-radius: 50%;
-  animation: demo-bike-ring 6s linear infinite;
-}
-
-.route-map__bike svg {
-  position: relative;
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-@keyframes demo-bike-ring {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .route-map__bike::before {
-    animation: none;
-  }
+.route-map__mark--next {
+  background: #d9600a;
+  box-shadow:
+    0 0 0 5px rgba(232, 117, 22, 0.3),
+    0 3px 8px rgba(74, 46, 14, 0.36);
+  transform: scale(1.12);
 }
