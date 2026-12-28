@@ -13,6 +13,7 @@ import { headingAlongRoute } from '../utils/navigation'
 import {
   BackIcon,
   CheckIcon,
+  CrosshairIcon,
   ClockIcon,
   CollapseIcon,
   ExpandIcon,
@@ -160,12 +161,18 @@ export default function RouteMapPage() {
   // Map view state: phone full-screen map, 3D/360° view and navigation follow.
   const [mapFull, setMapFull] = useState(false)
   const [tilted, setTilted] = useState(false)
+  const [locationRecenterToken, setLocationRecenterToken] = useState(0)
+  const autoCentredRef = useRef(false)
 
   // A perspective view is the default while navigating; flat is the default
   // while planning. The 3D button still lets the user override this.
   useEffect(() => {
     queueMicrotask(() => setTilted(journeyActive))
   }, [journeyActive])
+
+  function recenterToLocation() {
+    setLocationRecenterToken((value) => value + 1)
+  }
   const [follow, setFollow] = useState(true)
   const [followKey, setFollowKey] = useState(0)
 
@@ -284,6 +291,14 @@ export default function RouteMapPage() {
     enabled: simulationOn && journeyActive,
   })
   const livePosition = simulationOn ? simulation.position : tracking.position
+
+  // Centre the map on the real GPS position the first time it is known, before
+  // any route has been planned.
+  useEffect(() => {
+    if (journeyActive || plan || !livePosition || autoCentredRef.current) return
+    autoCentredRef.current = true
+    setLocationRecenterToken((value) => value + 1)
+  }, [journeyActive, plan, livePosition])
 
   const navigation = useNavigationSession({
     active: journeyActive,
@@ -787,6 +802,7 @@ export default function RouteMapPage() {
             follow={follow}
             followKey={followKey}
             tilt={tilted ? 55 : 0}
+            recenterToken={locationRecenterToken}
             onMapClick={handleMapClick}
             onFollowBreak={handleFollowBreak}
           />
@@ -848,6 +864,17 @@ export default function RouteMapPage() {
           )}
 
           <div className="map-tools" role="group" aria-label="Map view">
+            {livePosition && (
+              <button
+                type="button"
+                className="map-tools__btn"
+                onClick={recenterToLocation}
+                title="Centre on my location"
+                aria-label="Centre on my location"
+              >
+                <CrosshairIcon />
+              </button>
+            )}
             <button
               type="button"
               className="map-tools__btn"

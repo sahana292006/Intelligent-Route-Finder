@@ -163,6 +163,7 @@ export default function RouteMap({
   follow = true,
   followKey = 0,
   tilt = 0,
+  recenterToken = 0,
   onMapClick = null,
   onFollowBreak = null,
 }) {
@@ -570,6 +571,15 @@ export default function RouteMap({
       duration: 850,
     })
   }, [navigation, follow, followKey, loaded, live, heading, tilt])
+
+  // Recenter on the device's real GPS position when asked.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !loaded || !recenterToken) return
+    const current = latestLive.current
+    if (!current) return
+    map.easeTo({ center: [current.lon, current.lat], zoom: Math.max(map.getZoom(), 15), duration: 600 })
+  }, [recenterToken, loaded])
 
   // Picking a stop pans the map to it and leaves every other marker and the
   // whole route line in place.
