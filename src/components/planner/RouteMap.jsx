@@ -21,7 +21,7 @@ setWorkerUrl(mapWorkerUrl)
  * It carries no points of interest, which keeps the planned route the loudest
  * element on screen.
  */
-const STYLE_URL = 'https://tiles.openfreemap.org/styles/positron'
+const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty'
 
 const DEFAULT_CENTER = [78.9629, 20.5937]
 const DEFAULT_ZOOM = 4
@@ -500,10 +500,12 @@ export default function RouteMap({
       return undefined
     }
 
-    const element = Object.assign(document.createElement('span'), {
-      className: 'route-map__live',
-      title: 'Your location from this device',
-    })
+    const element = document.createElement('span')
+    element.className = 'route-map__live'
+    element.title = 'Your location from this device'
+    const arrow = document.createElement('span')
+    arrow.className = 'route-map__live-arrow'
+    element.appendChild(arrow)
 
     const marker = new Marker({ element, anchor: 'center' })
       .setLngLat([current.lon, current.lat])
@@ -522,6 +524,17 @@ export default function RouteMap({
     if (!marker || !live) return
     marker.setLngLat([live.lon, live.lat])
   }, [live])
+
+  // Rotate the live marker to show the direction of travel.
+  useEffect(() => {
+    const marker = liveMarkerRef.current
+    if (!marker) return
+    const element = marker.getElement()
+    const arrow = element?.querySelector('.route-map__live-arrow')
+    if (!arrow) return
+    const value = Number.isFinite(Number(heading)) ? Number(heading) : 0
+    arrow.style.transform = `rotate(${value}deg)`
+  }, [heading])
 
   // 3D toggle: eases the map flat or tilted. During navigation the follow
   // camera below owns the pitch.

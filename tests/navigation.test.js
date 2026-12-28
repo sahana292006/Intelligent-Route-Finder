@@ -8,7 +8,6 @@ import { pickEnglishVoice } from '../src/utils/navigationVoice.js'
 test('off-route: requires three reliable readings', () => {
   const detector = createOffRouteDetector({ maxAccuracyMetres: 50 })
   const point = { lat: 14.45, lon: 75.91 }
-  const routePoint = { lat: 14.451, lon: 75.912 }
   const distance = 120
   let last
   for (let i = 0; i < 2; i += 1) {

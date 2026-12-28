@@ -160,6 +160,12 @@ export default function RouteMapPage() {
   // Map view state: phone full-screen map, 3D/360° view and navigation follow.
   const [mapFull, setMapFull] = useState(false)
   const [tilted, setTilted] = useState(false)
+
+  // A perspective view is the default while navigating; flat is the default
+  // while planning. The 3D button still lets the user override this.
+  useEffect(() => {
+    queueMicrotask(() => setTilted(journeyActive))
+  }, [journeyActive])
   const [follow, setFollow] = useState(true)
   const [followKey, setFollowKey] = useState(0)
 
